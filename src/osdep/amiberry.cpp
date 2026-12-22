@@ -59,6 +59,7 @@
 
 #ifdef __MACH__
 #include <string>
+#include <vector>
 #endif
 
 #ifdef AHI
@@ -1776,6 +1777,49 @@ static int canstretch(struct AmigaMonitor* mon)
 	return 0;
 }
 
+#ifdef PANDORY_PGO_KEYS
+// Profile-training builds only (-DPANDORY_PGO_KEYS, ports/pandory/pgo.sh; never in the device build): AMIBERRY_PGO_KEYS="ms:scancode:d;ms:scancode:u;ms:shot;ms:quit"
+// feeds key events (cabinet scancodes) to the keyboard handler at those wall-clock times, so a headless run under qemu can play a game.
+static void pandory_pgo_keys()
+{
+	struct Item { unsigned ms; int sc; int what; bool done; }; // what: 0 up, 1 down, 2 shot, 3 quit
+	static std::vector<Item> items;
+	static bool parsed = false;
+	static Uint32 t0 = 0;
+	if (!parsed) {
+		parsed = true;
+		t0 = SDL_GetTicks();
+		const char* e = getenv("AMIBERRY_PGO_KEYS");
+		std::string str = e ? e : "";
+		size_t pos = 0;
+		while (pos < str.size()) {
+			size_t end = str.find(';', pos);
+			if (end == std::string::npos) end = str.size();
+			const std::string tok = str.substr(pos, end - pos);
+			pos = end + 1;
+			unsigned ms = 0; int sc = 0; char c[8] = {0};
+			if (sscanf(tok.c_str(), "%u:%d:%1s", &ms, &sc, c) == 3)
+				items.push_back({ ms, sc, c[0] == 'd' ? 1 : 0, false });
+			else if (sscanf(tok.c_str(), "%u:%7s", &ms, c) == 2)
+				items.push_back({ ms, 0, std::string(c) == "shot" ? 2 : 3, false });
+		}
+		write_log("pgo keys: %d events\n", (int)items.size());
+	}
+	const unsigned now = SDL_GetTicks() - t0;
+	for (auto& it : items) {
+		if (it.done || it.ms > now)
+			continue;
+		it.done = true;
+		if (it.what >= 2) {
+			write_log("pgo keys: %s at %u ms\n", it.what == 2 ? "screenshot" : "quit", now);
+			inputdevice_add_inputcode(it.what == 2 ? AKS_SCREENSHOT_FILE : AKS_QUIT, 1, nullptr);
+			continue;
+		}
+		my_kbd_handler(0, it.sc, it.what, true); // the end of the real key path: the dummy video driver has no window focus, so SDL key events are dropped
+	}
+}
+#endif
+
 int handle_msgpump(bool vblank)
 {
 	lctrl_pressed = rctrl_pressed = lalt_pressed = ralt_pressed = lshift_pressed = rshift_pressed = lgui_pressed = rgui_pressed = false;
@@ -1791,6 +1835,9 @@ int handle_msgpump(bool vblank)
 	}
 #ifdef PANDORY_DX
 	pandory_frame();
+#endif
+#ifdef PANDORY_PGO_KEYS
+	pandory_pgo_keys();
 #endif
 	return got_event;
 }

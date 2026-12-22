@@ -1,10 +1,10 @@
 AMIBERRY 5.7.4 for the Pandory DX  (Amiga emulator; upstream: https://github.com/BlitterStudio/amiberry)
 
 YOU MUST ADD
-  Kickstart ROMs (not included, from your own Amiga):  <card>/pandory/amiberry/kickstarts/
-  Games / disks:  ADF/DMS disks in floppies/, hard files and folders in harddrives/, CD images in cdroms/,
-  WHDLoad games in <card>/pandory/amiberry/  (see Amiberry's own documentation).
-  Without a Kickstart file Amiberry falls back to the free AROS ROM, which runs many games but not all.
+  Kickstart ROMs (not included, from your own Amiga):  <card>/roms_pandory/bios/
+  Games: disks (ADF/ADZ/DMS), hard files, CD images and WHDLoad games:  <card>/roms_pandory/amiga/
+  The free AROS ROM is included in roms_pandory/bios/ and is used when no Kickstart is there; it runs many games but not all.
+  (The launcher writes these two folders into conf/amiberry.conf at every start.)
 
 START
   Start "amiberry" from the front end (roms_pandory/scripts/amiberry.sh). The quick-start screen opens first.

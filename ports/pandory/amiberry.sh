@@ -29,6 +29,15 @@ echo "audio: /tmp/alsa_device.cfg = $(cat /tmp/alsa_device.cfg 2>/dev/null), AUD
 # which would win over that, so point both directories at the game folder.
 unset XDG_DATA_HOME
 AMIBERRY_DATA_DIR="$GAME_DIR"; AMIBERRY_HOME_DIR="$GAME_DIR"; export AMIBERRY_DATA_DIR AMIBERRY_HOME_DIR
+# Games and Kickstart live on the card, outside the game folder: <card>/roms_pandory/amiga/ (disks, hard files, CD images, WHDLoad)
+# and <card>/roms_pandory/bios/ (Kickstart ROMs). The card's name differs per device, so write the paths into amiberry.conf each start.
+CARD="${GAME_DIR%%/pandory/*}"
+CONF="${GAME_DIR}/conf/amiberry.conf"
+mkdir -p "$CARD/roms_pandory/amiga" "$CARD/roms_pandory/bios" "${GAME_DIR}/conf" 2>/dev/null
+if [ -f "$CONF" ]; then grep -vE '^(rom_path|floppy_path|harddrive_path|cdrom_path|lha_path)=' "$CONF" > "$CONF.new" 2>/dev/null; else : > "$CONF.new"; fi
+{ echo "rom_path=$CARD/roms_pandory/bios/"; echo "floppy_path=$CARD/roms_pandory/amiga/"; echo "harddrive_path=$CARD/roms_pandory/amiga/"; echo "cdrom_path=$CARD/roms_pandory/amiga/"; } >> "$CONF.new"
+mv "$CONF.new" "$CONF"
+echo "paths: bios $CARD/roms_pandory/bios/ ($(ls "$CARD/roms_pandory/bios" 2>/dev/null | wc -l) files), amiga $CARD/roms_pandory/amiga/ ($(ls "$CARD/roms_pandory/amiga" 2>/dev/null | wc -l) files)" >> "$LOG"
 set -- ./"$BIN_NAME" "$@"
 HOME="$GAME_DIR" \
     "$@" >> "$LOG" 2>&1
