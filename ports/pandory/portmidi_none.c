@@ -18,6 +18,6 @@ PmError Pm_OpenOutput(PortMidiStream **s, PmDeviceID id, void *drv, int32_t n, P
 PmError Pm_Close(PortMidiStream *s) { (void)s; return pmNoError; }
 PmError Pm_Poll(PortMidiStream *s) { (void)s; return pmNoData; }
 int Pm_Read(PortMidiStream *s, PmEvent *buffer, int32_t length) { (void)s; (void)buffer; (void)length; return 0; }
-PmError Pm_WriteShort(PortMidiStream *s, PmTimestamp when, int32_t msg) { (void)s; (void)when; (void)msg; return pmBadPtr; }
+PmError Pm_WriteShort(PortMidiStream *s, PmTimestamp when, PmMessage msg) { (void)s; (void)when; (void)msg; return pmBadPtr; }
 PtError Pt_Start(int resolution, PtCallback *cb, void *u) { (void)resolution; (void)cb; (void)u; return ptNoError; }
 PtError Pt_Stop(void) { return ptNoError; }
