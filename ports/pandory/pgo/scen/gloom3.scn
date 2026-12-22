@@ -1,0 +1,27 @@
+# Gloom 3 demo: title -> menu -> ONE PLAYER GAME -> briefing -> walk, turn, shoot
+70 tap fire
+110 tap fire
+150 tap fire
+every 180 480 30 shot
+175 hold up 22000
+199 hold right 3000
+205 hold up 22000
+229 hold left 4000
+235 hold up 22000
+259 hold left 5000
+265 hold up 22000
+289 hold right 3000
+295 hold up 22000
+319 hold right 4000
+325 hold up 22000
+349 hold left 5000
+355 hold up 22000
+379 hold left 3000
+385 hold up 22000
+409 hold right 4000
+415 hold up 22000
+439 hold right 5000
+445 hold up 22000
+469 hold left 3000
+every 180 470 5 tap fire 700
+495 quit
