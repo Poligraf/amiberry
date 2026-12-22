@@ -18,3 +18,13 @@ FLAC 1.4.3, mpg123 1.32.5, libmpeg2 0.5.1, libserialport 0.1.1 and PortMidi 217 
 
 Unit test of the Start filter: `cd ports/pandory/tests && g++ -std=c++17 -I../../../src/osdep start_test.cpp -o t && ./t`.
 Controls and package contents: see the README.txt shipped in the zip.
+
+## Building on Manjaro / Arch (what was done for the 20261222 build)
+
+There is no GCC 13 ARM package: use the GCC 13.3 compiler of the cps2recomp builder kit (put its `sdk/gcc13/usr/bin` first in `PATH` and
+its `sdk/gcc13/host-lib` in `LD_LIBRARY_PATH`). Its prebuilt `libstdc++.a` is not `-fPIC`, but `libcapsimage.so` needs that: run `cxxrt.sh`
+(it builds the PIC one) and give `inst` as `-DPANDORY_CXXRT`. With CMake 4 export `CMAKE_POLICY_VERSION_MINIMUM=3.5` for `deps.sh`
+(FreeType/FLAC/libpng predate CMake 3.5). The other sources (`deps.sh` expects the folder names `zlib libpng freetype SDL_ttf SDL_image
+flac-1.4.3 mpg123-1.32.5 libmpeg2-0.5.1 libserialport portmidi`; libserialport needs `sh autogen.sh` first) are the upstream tarballs.
+Package: `ports/pandory/amiberry.sh` goes to `roms_pandory/scripts/`, the build's `amiberry`, `plugins/`, `data/`, `whdboot/`, `conf/`
+(with `ports/pandory/amiberry.conf`) and `ports/pandory/README.txt` to `pandory/amiberry/`.
