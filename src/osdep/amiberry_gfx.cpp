@@ -1,3 +1,6 @@
+#ifdef PANDORY_DX
+#include "pandory_scale.h"
+#endif
 #include <cstdlib>
 #include <cstring>
 #include <unistd.h>
@@ -146,6 +149,21 @@ bool isModeAspectRatioExact(SDL_DisplayMode* mode, const int width, const int he
 
 void set_scaling_option(const uae_prefs* p, const int width, const int height)
 {
+#ifdef PANDORY_DX
+	// Pandory DX, "auto" scaling on a 720p or bigger output: nearest-neighbour at the largest whole-number scale, aspect correct
+	// (src/osdep/pandory_scale.h). Below 720p, and for a method chosen in the menu, nothing changes.
+	if (p->scaling_method == -1 && pandory::UseIntegerScale(sdl_mode.w, sdl_mode.h, width, height)) {
+#ifndef USE_OPENGL
+		SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+		SDL_RenderSetIntegerScale(AMonitors[0].amiga_renderer, SDL_TRUE);
+#else
+		glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glBindTexture(GL_TEXTURE_2D, 0);
+#endif
+		return;
+	}
+#endif
 	if (p->scaling_method == -1) {
 		if (isModeAspectRatioExact(&sdl_mode, width, height))
 		{

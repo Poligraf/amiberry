@@ -19,6 +19,8 @@ option(USE_DBUS "Use DBus" OFF)
 option(USE_OPENGL "Use OpenGL" OFF)
 # Enable Link Time Optimization?
 option(WITH_LTO "Enable Link Time Optimization" OFF)
+# Build for the Pandory DX arcade/handheld (32-bit ARM, SDL 2.0.7): see ports/pandory/
+option(PANDORY "Build for the Pandory DX" OFF)
 
 # Set build type to "Release" if user did not specify any build type yet
 # Other possible values: Debug, Release, RelWithDebInfo and MinSizeRel
@@ -354,9 +356,13 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "arm" OR ARCHITECTURE MATCHES "arm32")
     )
 endif ()
 
+if (PANDORY)
+    include(ports/pandory/pandory.cmake)
+else ()
 find_package(SDL2 REQUIRED CONFIG REQUIRED COMPONENTS SDL2)
 find_package(SDL2_image REQUIRED)
 find_package(SDL2_ttf REQUIRED)
+endif ()
 
 if (USE_GPIOD)
     target_compile_definitions(${PROJECT_NAME} PRIVATE USE_GPIOD)
@@ -372,6 +378,7 @@ if (USE_DBUS)
     target_link_libraries(${PROJECT_NAME} PRIVATE ${DBUS_LIBRARIES})
 endif ()
 
+if (NOT PANDORY)
 find_package(FLAC REQUIRED)
 find_package(mpg123 REQUIRED)
 find_package(PNG REQUIRED)
@@ -379,15 +386,29 @@ find_package(ZLIB REQUIRED)
 find_library(LIBSERIALPORT_LIBRARIES serialport REQUIRED)
 find_library(PORTMIDI_LIBRARIES portmidi REQUIRED)
 find_library(LIBMPEG2 mpeg2 REQUIRED)
+endif ()
 
 set(libmt32emu_SHARED FALSE)
 add_subdirectory(external/mt32emu)
+if (NOT PANDORY)
 add_subdirectory(external/floppybridge)
+endif ()
 add_subdirectory(external/capsimage)
 add_subdirectory(external/libguisan)
 
 target_include_directories(${PROJECT_NAME} PRIVATE ${SDL2_INCLUDE_DIRS} src src/osdep src/include src/threaddep src/archivers external/libguisan/include external/mt32emu/src external/floppybridge/src)
+if (PANDORY)
+    # SDL2 and SDL2_image are the device's own libraries (full paths); everything else is static (ports/pandory/deps.sh)
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${PANDORY_SDL2_LIB} ${PANDORY_SDL2_IMAGE_LIB} SDL2_ttf freetype png guisan mt32emu FLAC portmidi mpg123 mpeg2convert mpeg2 serialport z m pthread dl rt)
+    target_link_directories(${PROJECT_NAME} PRIVATE ${PANDORY_DEPS}/lib)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE PANDORY_DX=1)
+    file(GLOB PANDORY_GUI_SRCS ${CMAKE_SOURCE_DIR}/src/osdep/gui/*.cpp)
+    set_source_files_properties(${PANDORY_GUI_SRCS} PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_SOURCE_DIR}/src/osdep/gui/pandory_gui.h")
+    set_target_properties(${PROJECT_NAME} PROPERTIES SKIP_BUILD_RPATH TRUE BUILD_WITH_INSTALL_RPATH FALSE)
+    target_compile_options(${PROJECT_NAME} PRIVATE -Wno-narrowing -include ${CMAKE_SOURCE_DIR}/ports/pandory/sdl207_compat.h)
+else ()
 target_link_libraries(${PROJECT_NAME} PRIVATE SDL2 SDL2_image SDL2_ttf guisan mt32emu ${DBUS_LIBRARIES} FLAC portmidi png mpg123 mpeg2convert mpeg2 serialport z)
+endif ()
 target_link_options(${PROJECT_NAME} PRIVATE "LINKER:-as-needed,-no-pie")
 
 if (USE_OPENGL)
@@ -443,10 +464,12 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${CMAKE_SOURCE_DIR}/whdboot $<TARGET_FILE_DIR:${PROJECT_NAME}>/whdboot)
 
+if (NOT PANDORY)
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy
         ${CMAKE_BINARY_DIR}/external/floppybridge/libfloppybridge.so $<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/
         DEPENDS external/floppybridge)
+endif ()
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy
         ${CMAKE_BINARY_DIR}/external/capsimage/libcapsimage.so $<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/

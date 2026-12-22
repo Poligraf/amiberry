@@ -1470,11 +1470,70 @@ void handle_joy_hat_motion_event(const SDL_Event& event)
 	}
 }
 
+#ifdef PANDORY_DX
+#include "pandory_keys.h"
+
+// Pandory DX cabinet keys (src/osdep/pandory_keys.h): Start (1 / 2) and Select (I / 9) never reach the Amiga as keys.
+static pandory::StartTap pdx_start[2];
+static bool pdx_latched = false;
+static bool pdx_sent[2] = { false, false };
+
+static bool pandory_key_event(const SDL_Event& event)
+{
+	const int sc = event.key.keysym.scancode;
+	const bool down = event.key.state == SDL_PRESSED;
+	if (sc == SDL_SCANCODE_I || sc == SDL_SCANCODE_9) {
+		if (down && event.key.repeat == 0)
+			inputdevice_add_inputcode(AKS_OSK, 1, nullptr); // the on-screen keyboard
+		return true;
+	}
+	if (sc != SDL_SCANCODE_1 && sc != SDL_SCANCODE_2)
+		return false;
+	if (down) {
+		const Uint8* ks = SDL_GetKeyboardState(nullptr);
+		const bool other = ks[sc == SDL_SCANCODE_1 ? SDL_SCANCODE_2 : SDL_SCANCODE_1] != 0;
+		if (pandory::ChordDown(true, event.key.repeat != 0, other, pdx_latched)) {
+			pdx_start[0].Cancel();
+			pdx_start[1].Cancel();
+			inputdevice_add_inputcode(AKS_ENTERGUI, 1, nullptr); // 1 + 2: the Amiberry menu
+		}
+	}
+	return true;
+}
+
+// Once per message pump: a Start tap is Space (1) or Return (2), and the CD32 pad's Play when that port is a CD32 pad.
+static void pandory_frame()
+{
+	const Uint8* ks = SDL_GetKeyboardState(nullptr);
+	const unsigned now = SDL_GetTicks();
+	const bool held[2] = { ks[SDL_SCANCODE_1] != 0, ks[SDL_SCANCODE_2] != 0 };
+	pandory::ChordRelease(held[0], held[1], pdx_latched);
+	if (pdx_latched) {
+		pdx_start[0].Cancel();
+		pdx_start[1].Cancel();
+	}
+	for (int i = 0; i < 2; i++) {
+		const bool k = pdx_start[i].Step(held[i], now);
+		if (k == pdx_sent[i])
+			continue;
+		pdx_sent[i] = k;
+		my_kbd_handler(0, i == 0 ? SDL_SCANCODE_SPACE : SDL_SCANCODE_RETURN, k, true);
+		const int port = i == 0 ? 1 : 0; // player 1 is joyport1, player 2 joyport0
+		if (currprefs.jports[port].mode == JSEM_MODE_JOYSTICK_CD32)
+			my_kbd_handler(0, i == 0 ? SDL_SCANCODE_KP_MULTIPLY : SDL_SCANCODE_KP_ENTER, k, true);
+	}
+}
+#endif
+
 void handle_key_event(const SDL_Event& event)
 {
 	if (event.key.repeat != 0 || !isfocus() || (isfocus() < 2 && currprefs.input_tablet >= TABLET_MOUSEHACK && (currprefs.input_mouse_untrap & MOUSEUNTRAP_MAGIC)))
 		return;
 
+#ifdef PANDORY_DX
+	if (pandory_key_event(event))
+		return;
+#endif
 	int scancode = event.key.keysym.scancode;
 	const auto pressed = event.key.state;
 
@@ -1730,6 +1789,9 @@ int handle_msgpump(bool vblank)
 		if (currprefs.clipboard_sharing)
 			update_clipboard();
 	}
+#ifdef PANDORY_DX
+	pandory_frame();
+#endif
 	return got_event;
 }
 

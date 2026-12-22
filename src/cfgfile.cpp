@@ -9745,6 +9745,19 @@ int built_in_prefs (struct uae_prefs *p, int model, int config, int compa, int r
 		v = bip_super (p, config, compa, romcheck);
 		break;
 	}
+#ifdef PANDORY_DX
+	// Pandory DX: the JIT is on wherever it can run (68020 or better: A1200, A3000/4000, CD32), with the settings that Amiberry's
+	// own WHDLoad booter uses for a game marked "jit" (amiberry_whdbooter.cpp). A500/A600/A1000 (68000) cannot use it.
+	// To turn it off: menu > CPU > JIT.
+	if (p->cpu_model >= 68020 && p->cachesize == 0) {
+		p->cachesize = 16384;
+		p->cpu_compatible = false;
+		p->cpu_cycle_exact = false;
+		p->cpu_memory_cycle_exact = false;
+		p->blitter_cycle_exact = false;
+		p->address_space_24 = false;
+	}
+#endif
 	if ((p->cpu_model >= 68020 || !p->cpu_memory_cycle_exact) && !p->immediate_blits)
 		p->waiting_blits = 1;
 	if (p->sound_filter_type == FILTER_SOUND_TYPE_A500 && (p->chipset_mask & CSMASK_AGA))

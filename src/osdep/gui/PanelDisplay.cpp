@@ -1,3 +1,4 @@
+#include <cmath>
 #include <guisan.hpp>
 #include <iomanip>
 #include <stdexcept>
