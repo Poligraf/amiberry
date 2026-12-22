@@ -1780,6 +1780,7 @@ static int canstretch(struct AmigaMonitor* mon)
 #ifdef PANDORY_PGO_KEYS
 // Profile-training builds only (-DPANDORY_PGO_KEYS, ports/pandory/pgo.sh; never in the device build): AMIBERRY_PGO_KEYS="ms:scancode:d;ms:scancode:u;ms:shot;ms:quit"
 // feeds key events (cabinet scancodes) to the keyboard handler at those wall-clock times, so a headless run under qemu can play a game.
+extern "C" void __gcov_dump(void);
 static void pandory_pgo_keys()
 {
 	struct Item { unsigned ms; int sc; int what; bool done; }; // what: 0 up, 1 down, 2 shot, 3 quit
@@ -1806,13 +1807,25 @@ static void pandory_pgo_keys()
 		write_log("pgo keys: %d events\n", (int)items.size());
 	}
 	const unsigned now = SDL_GetTicks() - t0;
+	static unsigned last_pc_log = 0;
+	if (now >= last_pc_log + 5000) { // where the emulated CPU is: ROM (0x00f8....) = waiting in exec/dos, RAM = the game
+		last_pc_log = now;
+		write_log("pgo pc: %u ms, pc=%08x\n", now, (unsigned)m68k_getpc());
+	}
 	for (auto& it : items) {
 		if (it.done || it.ms > now)
 			continue;
 		it.done = true;
 		if (it.what >= 2) {
 			write_log("pgo keys: %s at %u ms\n", it.what == 2 ? "screenshot" : "quit", now);
-			inputdevice_add_inputcode(it.what == 2 ? AKS_SCREENSHOT_FILE : AKS_QUIT, 1, nullptr);
+			if (it.what == 2) {
+				inputdevice_add_inputcode(AKS_SCREENSHOT_FILE, 1, nullptr);
+			} else {
+				// Amiberry's own shutdown crashes under qemu with the dummy video driver, before the profile would be written:
+				// write the profile and leave. Shutdown code is not hot, so nothing is lost.
+				__gcov_dump();
+				_exit(0);
+			}
 			continue;
 		}
 		my_kbd_handler(0, it.sc, it.what, true); // the end of the real key path: the dummy video driver has no window focus, so SDL key events are dropped
