@@ -25,6 +25,8 @@ SCREEN
 SPEED
   The JIT is switched on by default for 68020 or better models (A1200, A3000/4000, CD32). A500/A600 (68000) cannot use it.
   Turn it off in menu > CPU > JIT if a game misbehaves.
+- Frame skip: when a game runs late, the next picture is left out (never two in a row) so that game and sound keep their speed.
+  AMIBERRY_FRAMESKIP=0 in the launcher (amiberry.sh) switches it off. AMIBERRY_PROFILE=1 there writes frame timing to amiberry.log.
 
 FILES IT CREATES (delete to reset): amiberry.log (the launcher's log; an empty file "nolog" stops it), conf/, nvram/,
   savestates/, screenshots/.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# mkconf.sh <game> -> run/conf/<game>.uae  (A1200 AGA, 68020, no JIT: the JIT hangs under qemu-user)
+# mkconf.sh <game> -> run/conf/<game>.uae  (A1200 AGA, 68020, no JIT: trains the interpreter; bench/ trains the JIT)
 # Host directories do not enumerate under qemu-user (names come back empty), zip volumes do: boot and games are zips, DH2 is a host dir for logs only.
 P=${PGO_DIR:-/opt/pandorydx/ports/amiberry/pgo}; C=$P/run/conf/$1.uae
 sed -e '/^uaehf0=/d' -e '/^filesystem2=/d' -e 's/cachesize=16384/cachesize=0/' $P/run/conf/pgo.uae > $C

@@ -38,8 +38,11 @@ if [ -f "$CONF" ]; then grep -vE '^(rom_path|floppy_path|harddrive_path|cdrom_pa
 { echo "rom_path=$CARD/roms_pandory/bios/"; echo "floppy_path=$CARD/roms_pandory/amiga/"; echo "harddrive_path=$CARD/roms_pandory/amiga/"; echo "cdrom_path=$CARD/roms_pandory/amiga/"; } >> "$CONF.new"
 mv "$CONF.new" "$CONF"
 echo "paths: bios $CARD/roms_pandory/bios/ ($(ls "$CARD/roms_pandory/bios" 2>/dev/null | wc -l) files), amiga $CARD/roms_pandory/amiga/ ($(ls "$CARD/roms_pandory/amiga" 2>/dev/null | wc -l) files)" >> "$LOG"
+# AMIBERRY_PROFILE=1: a "profile:" line with the frame timing every 120 frames (test build). AMIBERRY_FRAMESKIP=0 switches the automatic
+# frame skip off (it only leaves out pictures when the game runs late, never two in a row).
 set -- ./"$BIN_NAME" "$@"
 HOME="$GAME_DIR" \
+AMIBERRY_PROFILE=1 \
     "$@" >> "$LOG" 2>&1
 EXIT_CODE=$?
 echo "${BIN_NAME} exit code: $EXIT_CODE (128 + n: killed by signal n)" >> "$LOG"
