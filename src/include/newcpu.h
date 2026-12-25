@@ -138,6 +138,11 @@ struct regstruct
 	uae_u32 pcr;
 	uae_u32 address_space_mask;
 
+
+	/* The cycle countdown ("pissoff" in the code: a macro in events.h). A member and not a global of its own, because the ARM JIT reaches it
+	   as [regs, #offset] with a 12-bit offset: where the linker put a separate variable decided whether the JIT worked or hung. */
+	int cycle_countdown;
+
 	uae_u8* natmem_offset;
 
 #ifdef JIT
@@ -154,6 +159,24 @@ struct regstruct
 };
 
 extern struct regstruct regs;
+
+STATIC_INLINE void cycles_do_special (void)
+{
+#ifdef JIT
+	if (currprefs.cachesize) {
+		if (pissoff >= 0)
+			pissoff = -1;
+	} else
+#endif
+	{
+		pissoff = 0;
+	}
+}
+
+STATIC_INLINE void do_extra_cycles(int cycles_to_add)
+{
+	pissoff -= cycles_to_add;
+}
 
 #define MAX_CPUTRACESIZE 128
 struct cputracememory

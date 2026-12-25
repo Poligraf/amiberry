@@ -67,14 +67,6 @@
 bool check_prefs_changed_comp (bool checkonly) { return false; }
 #endif
 /* For faster JIT cycles handling */
-/* The ARM JIT reaches pissoff as [regs, #offset], a 12-bit offset: keep it next to regs (same section of this file, see
-   build_comp()). Left to the linker it can end up out of range, and then the JIT counts in some other variable and hangs. */
-#if defined(JIT) && defined(CPU_arm)
-#define JIT_NEAR_REGS __attribute__((section(".data.jit_regs")))
-#else
-#define JIT_NEAR_REGS
-#endif
-int pissoff JIT_NEAR_REGS = 0;
 
 /* Opcode of faulting instruction */
 static uae_u32 last_op_for_exception_3;
@@ -1108,7 +1100,7 @@ void init_m68k (void)
 	write_log (_T("%d CPU functions\n"), nr_cpuop_funcs);
 }
 
-struct regstruct regs JIT_NEAR_REGS;
+struct regstruct regs;
 
 STATIC_INLINE int in_rom (uaecptr pc)
 {
