@@ -479,6 +479,20 @@ local int unzlocal_GetCurrentFileInfoInternal OF((unzFile file,
 						  char *szComment,
 												  uLong commentBufferSize));
 
+local int header_short(const unsigned char **h, uLong *pX)
+{
+	*pX = (*h)[0] | ((uLong)(*h)[1] << 8);
+	*h += 2;
+	return UNZ_OK;
+}
+
+local int header_long(const unsigned char **h, uLong *pX)
+{
+	*pX = (*h)[0] | ((uLong)(*h)[1] << 8) | ((uLong)(*h)[2] << 16) | ((uLong)(*h)[3] << 24);
+	*h += 4;
+	return UNZ_OK;
+}
+
 local int unzlocal_GetCurrentFileInfoInternal (unzFile file,
 						  unz_file_info *pfile_info,
 						  unz_file_info_internal *pfile_info_internal,
@@ -500,59 +514,66 @@ local int unzlocal_GetCurrentFileInfoInternal (unzFile file,
 		err=UNZ_ERRNO;
 
 
+	/* The fixed part of a central directory entry, read in one go: a byte at a time (one zfile_fread() each, through the zlib layer) made
+	   mounting a zip with many files slow. */
+	unsigned char header[46];
+	const unsigned char *h = header;
+	if (zfile_fread(header, 1, sizeof header, s->file) != sizeof header)
+		return UNZ_ERRNO;
+
 	/* we check the magic */
 	if (err==UNZ_OK) {
-		if (unzlocal_getLong(s->file,&uMagic) != UNZ_OK)
+		if (header_long(&h,&uMagic) != UNZ_OK)
 			err=UNZ_ERRNO;
 		else if (uMagic!=0x02014b50)
 			err=UNZ_BADZIPFILE;
 	}
 
-	if (unzlocal_getShort(s->file,&file_info.version) != UNZ_OK)
+	if (header_short(&h,&file_info.version) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getShort(s->file,&file_info.version_needed) != UNZ_OK)
+	if (header_short(&h,&file_info.version_needed) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getShort(s->file,&file_info.flag) != UNZ_OK)
+	if (header_short(&h,&file_info.flag) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getShort(s->file,&file_info.compression_method) != UNZ_OK)
+	if (header_short(&h,&file_info.compression_method) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getLong(s->file,&file_info.dosDate) != UNZ_OK)
+	if (header_long(&h,&file_info.dosDate) != UNZ_OK)
 		err=UNZ_ERRNO;
 
 	unzlocal_DosDateToTmuDate(file_info.dosDate,&file_info.tmu_date);
 
-	if (unzlocal_getLong(s->file,&file_info.crc) != UNZ_OK)
+	if (header_long(&h,&file_info.crc) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getLong(s->file,&file_info.compressed_size) != UNZ_OK)
+	if (header_long(&h,&file_info.compressed_size) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getLong(s->file,&file_info.uncompressed_size) != UNZ_OK)
+	if (header_long(&h,&file_info.uncompressed_size) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getShort(s->file,&file_info.size_filename) != UNZ_OK)
+	if (header_short(&h,&file_info.size_filename) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getShort(s->file,&file_info.size_file_extra) != UNZ_OK)
+	if (header_short(&h,&file_info.size_file_extra) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getShort(s->file,&file_info.size_file_comment) != UNZ_OK)
+	if (header_short(&h,&file_info.size_file_comment) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getShort(s->file,&file_info.disk_num_start) != UNZ_OK)
+	if (header_short(&h,&file_info.disk_num_start) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getShort(s->file,&file_info.internal_fa) != UNZ_OK)
+	if (header_short(&h,&file_info.internal_fa) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getLong(s->file,&file_info.external_fa) != UNZ_OK)
+	if (header_long(&h,&file_info.external_fa) != UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if (unzlocal_getLong(s->file,&file_info_internal.offset_curfile) != UNZ_OK)
+	if (header_long(&h,&file_info_internal.offset_curfile) != UNZ_OK)
 		err=UNZ_ERRNO;
 
 	lSeek+=file_info.size_filename;
