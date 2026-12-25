@@ -127,11 +127,19 @@ STATIC_INLINE void set_cycles (evt_t x)
 
 STATIC_INLINE int current_hpos_safe(void)
 {
-    int hp = (int)((get_cycles() - eventtab[ev_hsync].oldcycles)) / CYCLE_UNIT;
+	int hp = (int)((get_cycles() - eventtab[ev_hsync].oldcycles)) / CYCLE_UNIT;
 	return hp;
 }
 
-extern int current_hpos(void);
+extern int current_hpos_slow(void);
+STATIC_INLINE int current_hpos(void)
+{
+	/* 0-256 is the only range it may return; anything else goes to the function with the error message */
+	const unsigned long long d = (unsigned long long)(get_cycles() - eventtab[ev_hsync].oldcycles);
+	if (d < 257 * CYCLE_UNIT)
+		return (unsigned int)d / CYCLE_UNIT;
+	return current_hpos_slow();
+}
 
 STATIC_INLINE bool cycles_in_range(evt_t endcycles)
 {

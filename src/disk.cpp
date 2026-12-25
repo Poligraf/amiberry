@@ -4326,6 +4326,21 @@ static void disk_doupdate_read_reallynothing(int floppybits)
 	int speed = get_floppy_speed();
 	bool state = currprefs.cs_floppydatapullup;
 
+	if (!state && word == 0 && dsksync != 0 && dskdmaen == DSKDMA_OFF && floppybits >= speed) {
+		/* No drive selected, nothing but zero bits coming in: what the loop below does for n bits, in one step. */
+		const int n = floppybits / speed;
+		if ((dsklen & 0xc000) != 0x4000) {
+			const int loads = ((bitoffset & 7) + n) >> 3;
+			if (loads > 0)
+				loaddskbytr(floppybits, speed);
+			if (loads > 1)
+				loaddskbytr(floppybits, speed);
+		}
+		dsksync_on = false;
+		bitoffset = (bitoffset + n) & 15;
+		return;
+	}
+
 	while (floppybits >= speed) {
 		bool skipbit = false;
 		bool waszero = word == 0;

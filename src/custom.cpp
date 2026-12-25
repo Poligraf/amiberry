@@ -54,6 +54,12 @@
 #ifdef WITH_SPECIALMONITORS
 #include "specialmonitors.h"
 #endif
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
+#ifdef PANDORY_DX
+#include "pandory_frameskip.h"
+#endif
 
 #define CUSTOM_DEBUG 0
 #define SPRITE_DEBUG 0
@@ -3118,6 +3124,50 @@ static void update_fetch_x(int until, int fm)
 	flush_display(fm);
 }
 
+/* Cycle by cycle fetch for the usual state: bitplane DMA running, and none of the DDFSTOP positions, a pending BPLCON1 or a pending
+   fetch mode change in the way. one_fetch_cycle_0() then only fetches and counts; this does just that, up to the first
+   position where something else can happen, and leaves the rest to the general loop. */
+STATIC_INLINE int fetch_quiet_cycles(int pos, int until, int dma, int fm, bool stop_at_block)
+{
+	static const uae_s8 planes[3][8] = { { 1, 0, -1, -1, -1, -1, -1, -1 }, { 3, 1, 2, 0, -1, -1, -1, -1 }, { 7, 3, 5, 1, 6, 2, 4, 0 } };
+
+	if (plf_state != plf_active || !dma || diwstate != DIW_waiting_stop || bplcon1_written || bpldmasetuphpos > 0)
+		return pos;
+	int stop = until;
+	if (plfstop >= pos && plfstop < stop)
+		stop = plfstop;
+	if (plf_end_hpos >= pos && plf_end_hpos < stop)
+		stop = plf_end_hpos;
+	if (HARD_DDF_STOP >= pos && HARD_DDF_STOP < stop)
+		stop = HARD_DDF_STOP;
+	const int maxplane = fm_maxplane, mask = fetchstart_mask;
+	if (maxplane != 8 && maxplane != 4 && maxplane != 2)
+		return pos;
+	const uae_s8 *order = planes[maxplane == 8 ? 2 : maxplane == 4 ? 1 : 0];
+
+	for (; pos < stop; pos++) {
+		if (fetch_state == fetch_was_plane0) {
+			if (stop_at_block)
+				break;
+			flush_display(fm);
+			beginning_of_plane_block(pos, fm);
+		}
+		fetch_state = fetch_started;
+		const int cycle_start = fetch_cycle & mask;
+		if (cycle_start < maxplane)
+			fetch(order[cycle_start], fm, false, pos);
+		if (bpl1dat_written) {
+			fetch_state = fetch_was_plane0;
+			bpl1dat_written = false;
+		}
+		fetch_cycle++;
+		toscr_nbits += toscr_res2p; // a new block may have changed the resolution
+		if (toscr_nbits == 16)
+			flush_display(fm);
+	}
+	return pos;
+}
+
 static void update_fetch(int until, int fm)
 {
 	int pos;
@@ -3133,6 +3183,7 @@ static void update_fetch(int until, int fm)
 	the SPEEDUP case with fetch_state == fetch_was_plane0 or it is the very
 	first fetch cycle (which equals to same state as fetch_was_plane0)
 	and then unroll whole blocks, so that we end on the same fetch_state again.  */
+	pos = fetch_quiet_cycles(pos, until, dma, fm, true);
 	for (; ; pos++) {
 		if (pos == until) {
 			if (until >= maxhpos) {
@@ -3209,6 +3260,7 @@ static void update_fetch(int until, int fm)
 		}
 	}
 #endif
+	pos = fetch_quiet_cycles(pos, until, dma, fm, false);
 	for (; pos < until; pos++) {
 
 		if (fetch_state == fetch_was_plane0) {
@@ -3359,9 +3411,21 @@ STATIC_INLINE bool cant_this_last_line(void)
 	return vpos + 1 >= maxvpos + lof_store;
 }
 
+/* The line for which decide_line() has already looked at the vertical display window; -1: look again. The answer only depends on the
+   line number and on the values whose writers reset this (calcdiw(), compute_framesync(), VPOSW, a new line or frame). */
+static int decide_line_vpos = -1;
+
 /* This function is responsible for turning on datafetch if necessary. */
 static void decide_line(int hpos)
 {
+#ifndef PANDORY_CHECK
+	if (hpos <= last_decide_line_hpos && vpos == decide_line_vpos)
+		return;
+#else
+	const bool skip = hpos <= last_decide_line_hpos && vpos == decide_line_vpos;
+	const int was = diwstate, wascb = line_cyclebased;
+#endif
+	decide_line_vpos = vpos;
 	bool ecs = (currprefs.chipset_mask & CSMASK_ECS_AGNUS) != 0;
 
 	/* Take care of the vertical DIW.  */
@@ -3378,6 +3442,10 @@ static void decide_line(int hpos)
 		SET_LINE_CYCLEBASED;
 	}
 
+#ifdef PANDORY_CHECK
+	if (skip && (was != diwstate || wascb != line_cyclebased))
+		write_log("CHECK FAILED decide_line vpos %d hpos %d\n", vpos, hpos);
+#endif
 	if (hpos <= last_decide_line_hpos)
 		return;
 
@@ -3859,6 +3927,68 @@ static void record_sprite_1(int sprxp, uae_u16 *buf, uae_u32 datab, int num, int
 	}
 }
 
+/* One byte of sprite data -> four buffer cells (leftmost pixel in the low bits), filled in by init_sprite_expand(). */
+static uae_u16 sprite_expand[256][4];
+
+static void init_sprite_expand(void)
+{
+	for (int i = 0; i < 256; i++) {
+		for (int j = 0; j < 4; j++)
+			sprite_expand[i][j] = (i >> (2 * j)) & 3;
+	}
+}
+
+/* record_sprite_1() for the usual case: 16 visible pixels of one (dbl 0) or two (dbl 1) buffer cells each. Returns false, with nothing
+   done, when a collision with another sprite pair is possible: only then does the pixel by pixel check have to run (sprclx[] is 0
+   unless two pairs have a bit in the same cell). */
+static bool record_sprite_fast(uae_u16 *buf, uae_u32 datab, int num, int dbl, uae_u32 collision_mask)
+{
+	const int shift = 2 * num;
+	const int cells = 16 << dbl;
+	uae_u32 old = 0;
+#ifdef __ARM_NEON
+	uint16x8_t o = vorrq_u16(vld1q_u16(buf), vld1q_u16(buf + 8));
+	if (dbl)
+		o = vorrq_u16(o, vorrq_u16(vld1q_u16(buf + 16), vld1q_u16(buf + 24)));
+	const uint16x4_t o4 = vorr_u16(vget_low_u16(o), vget_high_u16(o));
+	old = vget_lane_u32(vreinterpret_u32_u16(o4), 0) | vget_lane_u32(vreinterpret_u32_u16(o4), 1);
+	old = (old | (old >> 16)) & 0xffff;
+	if (old == 0) {
+		/* empty buffer: no old bits to keep */
+		const int16x8_t sh = vdupq_n_s16(shift);
+		for (; datab; datab >>= 8) {
+			const uint16x4_t px = vld1_u16(sprite_expand[datab & 0xff]);
+			if (dbl) {
+				const uint16x4x2_t z = vzip_u16(px, px);
+				vst1q_u16(buf, vshlq_u16(vcombine_u16(z.val[0], z.val[1]), sh));
+				buf += 8;
+			} else {
+				vst1_u16(buf, vshl_u16(px, vget_low_s16(sh)));
+				buf += 4;
+			}
+		}
+		return true;
+	}
+#else
+	for (int i = 0; i < cells; i++)
+		old |= buf[i];
+#endif
+	if (old & collision_mask & ~(15u << (4 * (num / 2))))
+		return false;
+	/* The cells behind the last non-zero pixel are left alone, as in record_sprite_1(). */
+	const uae_u32 keep = ~(3u << shift);
+	for (; datab; datab >>= 2) {
+		const uae_u32 col = (datab & 3) << shift;
+		*buf = (uae_u16)((*buf & keep) | col);
+		buf++;
+		if (dbl) {
+			*buf = (uae_u16)((*buf & keep) | col);
+			buf++;
+		}
+	}
+	return true;
+}
+
 /* DATAB contains the sprite data; 16 pixels in two-bit packets.  Bits 0/1
 determine the color of the leftmost pixel, bits 2/3 the color of the next
 etc.
@@ -3918,7 +4048,10 @@ static void record_sprite(int line, int num, int sprxp, uae_u16 *data, uae_u16 *
 			| (sprtabb[db & 0xFF] << 16) | sprtabb[db >> 8]);
 		int off = (i << dbl) >> half;
 		uae_u16 *buf = spixels + word_offs + off;
-		if (currprefs.collision_level > 0 && collision_mask) {
+		if (!datab || (!half && dbl <= 1 && !(sprxp + off < sprite_minx && !brdspractive())
+			&& record_sprite_fast(buf, datab, num, dbl, currprefs.collision_level > 0 ? collision_mask : 0))) {
+			; // done
+		} else if (currprefs.collision_level > 0 && collision_mask) {
 			record_sprite_1(sprxp + off, buf, datab, num, dbl, mask, 1, collision_mask);
 		} else {
 			record_sprite_1(sprxp + off, buf, datab, num, dbl, mask, 0, collision_mask);
@@ -4058,41 +4191,37 @@ static void decide_sprites(int hpos, bool usepointx, bool quick)
 	}
 
 	count = 0;
+	const int spmask = debug_sprite_mask & magic_sprite_mask;
+	const int spfmode = fmode;
+	const int spres = sprite_buffer_res;
+	const int lastpoint = last_sprite_point;
+	const int wrap = (maxhpos * 2) << spres;
 	for (int i = 0; i < MAX_SPRITES; i++) {
 		struct sprite *s = &spr[i];
-		int xpos = spr[i].xpos;
-		int sprxp = (fmode & 0x8000) ? (xpos & ~sscanmask) : xpos;
-		int hw_xp = sprxp >> sprite_buffer_res;
-		int pointx = usepointx && (s->ctl & sprite_sprctlmask) ? 0 : 1;
-
-		if (xpos < 0) {
+		if (!s->armed || s->xpos < 0 || !(spmask & (1 << i)))
 			continue;
-		}
 
-		if (!((debug_sprite_mask & magic_sprite_mask) & (1 << i))) {
-			continue;
-		}
+		const int xpos = s->xpos;
+		int sprxp = (spfmode & 0x8000) ? (xpos & ~sscanmask) : xpos;
+		int hw_xp = sprxp >> spres;
+		const int lastx = point + (usepointx && (s->ctl & sprite_sprctlmask) ? 0 : 1);
 
-		if (!spr[i].armed) {
-			continue;
-		}
-
-		if (hw_xp > last_sprite_point && hw_xp <= point + pointx) {
+		if (hw_xp > lastpoint && hw_xp <= lastx) {
 			add_sprite(&count, i, sprxp, posns, nrs);
 		}
 
 		/* SSCAN2-bit is fun.. */
-		if ((fmode & 0x8000) && !(sprxp & sscanmask)) {
+		if ((spfmode & 0x8000) && !(sprxp & sscanmask)) {
 			sprxp |= sscanmask;
-			hw_xp = sprxp >> sprite_buffer_res;
-			if (hw_xp > last_sprite_point && hw_xp <= point + pointx) {
+			hw_xp = sprxp >> spres;
+			if (hw_xp > lastpoint && hw_xp <= lastx) {
 				add_sprite(&count, MAX_SPRITES + i, sprxp, posns, nrs);
 			}
-		} else if (!(fmode & 0x80) && xpos >= (2 << sprite_buffer_res) && xpos <= (9 << sprite_buffer_res)) {
+		} else if (!(spfmode & 0x80) && xpos >= (2 << spres) && xpos <= (9 << spres)) {
 			// right border wrap around. SPRxCTL horizontal bits do not matter.
-			sprxp += (maxhpos * 2) << sprite_buffer_res;
-			hw_xp = sprxp >> sprite_buffer_res;
-			if (hw_xp > last_sprite_point && hw_xp <= point + pointx) {
+			sprxp += wrap;
+			hw_xp = sprxp >> spres;
+			if (hw_xp > lastpoint && hw_xp <= lastx) {
 				add_sprite(&count, MAX_SPRITES + i, sprxp, posns, nrs);
 			}
 			// (not really mutually exclusive of SSCAN2-bit but not worth the trouble)
@@ -4434,6 +4563,7 @@ static void reset_decisions(void)
 	}
 
 	last_decide_line_hpos = -(DDF_OFFSET + 1);
+	decide_line_vpos = -1;
 	last_ddf_pix_hpos = -1;
 	last_sprite_hpos = -1;
 	last_fetch_hpos = -1;
@@ -4775,6 +4905,7 @@ static void init_hz(bool checkvposw)
 {
 	int isntsc, islace;
 	int odbl = doublescan, omaxvpos = maxvpos;
+	decide_line_vpos = -1;
 	double ovblank = vblank_hz;
 	int hzc = 0;
 
@@ -5062,6 +5193,7 @@ static void calcdiw(void)
 
 	plffirstline = vstrt;
 	plflastline = vstop;
+	decide_line_vpos = -1;
 
 	plfstrt = ddfstrt - DDF_OFFSET;
 	plfstop = ddfstop - DDF_OFFSET;
@@ -5255,6 +5387,7 @@ static void VPOSW(uae_u16 v)
 	int oldvpos = vpos;
 	if (lof_store != ((v & 0x8000) ? 1 : 0)) {
 		lof_store = (v & 0x8000) ? 1 : 0;
+		decide_line_vpos = -1;
 		lof_changing = lof_store ? 1 : -1;
 	}
 	if (currprefs.chipset_mask & CSMASK_ECS_AGNUS) {
@@ -6632,8 +6765,14 @@ static void CLXCON2(uae_u16 v)
 	clxcon_bpl_match |= (v & (0x01 | 0x02)) << 6;
 }
 
+/* The frame in which the program last read the collision register. Collisions come from the drawn picture, so a game that uses them
+   gets every picture drawn (see pandory_frameskip_vsync()). */
+static unsigned clxdat_read_frame, clxdat_ever_read;
+
 static uae_u16 CLXDAT(void)
 {
+	clxdat_read_frame = (unsigned)vsync_counter;
+	clxdat_ever_read = 1;
 	uae_u16 v = clxdat | 0x8000;
 	clxdat = 0;
 	return v;
@@ -7068,6 +7207,24 @@ static void copper_write (uae_u32 v)
 	- Write word from new copper pointer to 8C
 */
 
+/* While bitplane DMA just runs on, decide_line() and decide_fetch() change nothing that the copper's own cycles depend on: which cycles the
+   bitplanes take only follows from the cycle diagram. Returns the position up to which the copper may go on without calling them;
+   whoever needs the fetched data next (a register write, the end of the line) catches up over the whole range, as always when
+   the copper is idle. */
+static int copper_quiet_until(int hpos)
+{
+	if (fetch_state == fetch_not_started || plf_state != plf_active || !dmaen(DMA_BITPLANE) || diwstate != DIW_waiting_stop
+		|| decide_line_vpos != vpos || aga_plf_passed_stop2 || bitplane_overrun || bpldmasetuphpos > 0 || blitter_dangerous_bpl
+		|| bplcon1_written || bpl1dat_written || last_decide_line_hpos < plfstrt || last_sprite_hpos < SPR0_HPOS + 4 * MAX_SPRITES)
+		return 0;
+	int end = HARD_DDF_STOP;
+	if (plfstop >= hpos && plfstop < end)
+		end = plfstop;
+	if (plf_end_hpos >= hpos && plf_end_hpos < end)
+		end = plf_end_hpos;
+	return end;
+}
+
 static void update_copper(int until_hpos)
 {
 	int vp = vpos & (((cop_state.saved_i2 >> 8) & 0x7F) | 0x80);
@@ -7105,6 +7262,7 @@ static void update_copper(int until_hpos)
 	if (until_hpos > (maxhpos & ~1))
 		until_hpos = maxhpos & ~1;
 
+	int quiet_until = 0;
 	for (;;) {
 		int old_hpos = c_hpos;
 		int hp;
@@ -7112,16 +7270,32 @@ static void update_copper(int until_hpos)
 		if (c_hpos >= until_hpos)
 			break;
 
+#ifdef AMIBERRY
+		/* Waiting for a horizontal position on this line that is not reached yet: nothing can happen in such a cycle, whether it is
+		   free or not. Step over it without asking for the fetch state each time: decide_line() and decide_fetch() catch up over the
+		   whole range when they are next needed, and then use the fast block fetch instead of going cycle by cycle. */
+		if (cop_state.state == COP_wait && cop_state.movedelay <= 0 && (cop_state.saved_i2 & 0x8000) && vp == cop_state.vcmp) {
+			const int next = c_hpos + (((c_hpos == maxhpos - 3) && (maxhpos & 1)) ? 1 : 2);
+			if (((next & 1) ? 0 : (next & cop_state.saved_i2 & 0xFE)) < cop_state.hcmp) {
+				c_hpos = next;
+				continue;
+			}
+		}
+#endif
 
 		/* So we know about the fetch state.  */
+		if (c_hpos >= quiet_until) {
 			decide_line(c_hpos);
 			// bitplane only, don't want blitter to steal our cycles.
 			decide_fetch(c_hpos);
+			quiet_until = copper_quiet_until(c_hpos);
+		}
 
 		if (cop_state.movedelay > 0) {
 			cop_state.movedelay--;
 			if (cop_state.movedelay == 0) {
 				custom_wput_copper (c_hpos, cop_state.moveaddr, cop_state.movedata, 0);
+				quiet_until = 0;
 			}
 #ifdef AMIBERRY
 			if (!copper_enabled_thisline)
@@ -7337,6 +7511,7 @@ static void update_copper(int until_hpos)
 						cop_state.movedelay = customdelay[cop_state.moveaddr / 2];
 					} else {
 						custom_wput_copper (old_hpos, reg, data, 0);
+						quiet_until = 0;
 					}
 				}
 #ifdef DEBUGGER
@@ -7878,6 +8053,7 @@ static void init_hardware_frame(void)
 	prev_lineno = -1;
 	nextline_how = nln_normal;
 	diwstate = DIW_waiting_start;
+	decide_line_vpos = -1;
 	ddfstate = DIW_waiting_start;
 
 	if (first_bplcon0 != first_bplcon0_old) {
@@ -7969,6 +8145,72 @@ static frame_time_t rpt_vsync(int adjust)
 	}
 	return v;
 }
+
+#ifdef PANDORY_DX
+static pandory_frameskip pandory_fs;
+static bool pandory_drawn = true; // the frame that has just ended has a new picture
+static int pandory_t_draw, pandory_t_show, pandory_t_wait; // microseconds in this profile window
+int pandory_t_sleep; // microseconds slept in cpu_sleep_millis()
+
+static bool pandory_frameskip_allowed(void)
+{
+	struct amigadisplay *ad = &adisplays[0];
+	return currprefs.m68k_speed >= 0 && !isvsync_chipset() && !ad->picasso_on && !currprefs.turbo_emulation && currprefs.gfx_framerate <= 1
+		&& !currprefs.cpu_thread && !savestate_state && !(interlace_seen > 0 && currprefs.gfx_vresolution)
+		&& !(clxdat_ever_read && (unsigned)vsync_counter - clxdat_read_frame < 100);
+}
+
+/* called where the next frame's picture is decided: count_frame() in drawing.cpp */
+bool pandory_frameskip_vsync(void)
+{
+	static bool first = true;
+	if (first) {
+		first = false;
+		const char *e = getenv("AMIBERRY_FRAMESKIP");
+		pandory_fs.on = !(e && *e == '0');
+		write_log("frame skip: %s\n", pandory_fs.on ? "on (1 in a row at most)" : "off (AMIBERRY_FRAMESKIP=0)");
+		const char *p = getenv("AMIBERRY_PROFILE");
+		if (!(p && *p == '1'))
+			write_log("profile: off (AMIBERRY_PROFILE=1 in the launcher switches it on)\n");
+	}
+	pandory_drawn = !pandory_fs.skipping;
+	return pandory_frameskip_next(pandory_fs, (int)(read_processor_time() - vsyncwaittime), vsynctimebase, pandory_frameskip_allowed());
+}
+
+/* profile: one line on stderr (the launcher's log) every 120 frames; a pause, a menu or a loading screen restarts the window */
+static void pandory_profile(void)
+{
+	static const char *env = getenv("AMIBERRY_PROFILE");
+	static const bool on = env && *env == '1';
+	if (!on)
+		return;
+	static frame_time_t t0, last;
+	static int n;
+	static unsigned skipped0;
+	const frame_time_t now = read_processor_time();
+	if (n == 0 || now - last > syncbase / 10) {
+		n = 1;
+	} else if (n++ == 120) {
+		const double ms = 1000.0 / syncbase / 120, all = (now - t0) * ms;
+		const double draw = pandory_t_draw * ms, show = pandory_t_show * ms, wait = (pandory_t_wait + pandory_t_sleep) * ms;
+		fprintf(stderr, "profile: %.1f fps | emulation %.1f, waiting for the drawing thread %.1f, picture to the GPU %.1f | wait %.1f ms a frame | %u of 120 pictures skipped | jit %d\n",
+			1000.0 / all, all - draw - show - wait, draw, show, wait, pandory_fs.skipped - skipped0,
+#ifdef JIT
+			currprefs.cachesize ? jit_cache_state() : 0
+#else
+			0
+#endif
+			);
+		n = 1;
+	}
+	last = now;
+	if (n == 1) {
+		t0 = now;
+		skipped0 = pandory_fs.skipped;
+		pandory_t_draw = pandory_t_show = pandory_t_wait = pandory_t_sleep = 0;
+	}
+}
+#endif
 
 static void rtg_vsync (void)
 {
@@ -8160,6 +8402,9 @@ static bool framewait(void)
 		int t = 0;
 
 		start = read_processor_time();
+#ifdef PANDORY_DX
+		const int slept = pandory_t_sleep;
+#endif
 		if (!frame_rendered && !ad->picasso_on) {
 			frame_rendered = render_screen(0, 1, false);
 			t = read_processor_time() - start;
@@ -8180,12 +8425,27 @@ static bool framewait(void)
 		}
 		idletime += read_processor_time() - start;
 		curr_time = read_processor_time();
+#ifdef PANDORY_DX
+		pandory_t_wait += (int)(curr_time - start) - (pandory_t_sleep - slept);
+		/* Late: the next frame is still due on the old beat, so that a frame without a picture can make up for this one. */
+		const frame_time_t beat = curr_time - (pandory_frameskip_allowed() ? pandory_frameskip_debt(pandory_fs, rpt_vsync(0), vstb) : 0);
+		vsyncmintime = beat;
+		vsyncmaxtime = vsyncwaittime = beat + vstb;
+		if (frame_rendered && pandory_drawn) {
+			show_screen(0, 0);
+			const int shown = (int)(read_processor_time() - curr_time);
+			pandory_t_show += shown;
+			t += shown;
+		}
+		pandory_profile();
+#else
 		vsyncmintime = curr_time;
 		vsyncmaxtime = vsyncwaittime = curr_time + vstb;
 		if (frame_rendered) {
 			show_screen(0, 0);
 			t += read_processor_time() - curr_time;
 		}
+#endif
 		t += frameskipt_avg;
 		vsynctimeperline = (vstb - t) / 4;
 		if (vsynctimeperline < 1)
@@ -8321,6 +8581,9 @@ static void vsync_handler_pre(void)
 		vsync_rendered = true;
 		end = read_processor_time();
 		frameskiptime += end - start;
+#ifdef PANDORY_DX
+		pandory_t_draw += (int)(end - start);
+#endif
 	}
 
 	bool frameok = framewait();
@@ -9639,6 +9902,7 @@ static void gen_custom_tables(void)
 		sprite_ab_merge[i] = (((i & 15) ? 1 : 0)
 			| ((i & 240) ? 2 : 0));
 	}
+	init_sprite_expand();
 	for (int i = 0; i < 16; i++) {
 		clxmask[i] = (((i & 1) ? 0xF : 0x3)
 			| ((i & 2) ? 0xF0 : 0x30)

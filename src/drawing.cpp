@@ -370,12 +370,20 @@ static void reset_decision_table (void)
 	}
 }
 
+#ifdef PANDORY_DX
+extern bool pandory_frameskip_vsync(void);
+#endif
+
 static void count_frame(int monid)
 {
 	struct amigadisplay *ad = &adisplays[monid];
 	ad->framecnt++;
 	if (ad->framecnt >= currprefs.gfx_framerate || currprefs.monitoremu == MONITOREMU_A2024)
 		ad->framecnt = 0;
+#ifdef PANDORY_DX
+	if (pandory_frameskip_vsync())
+		ad->framecnt = 1;
+#endif
 	if (ad->inhibit_frame)
 		ad->framecnt = 1;
 }
@@ -1355,6 +1363,9 @@ static uae_u8 render_sprites (int pos, int dualpf, uae_u8 apixel, int aga)
 
 	// shdelay hack, above &spritepixels[pos] is correct. 
 	pos += sprite_shdelay;
+	/* No sprite pixel here: most of a line. (sprite_shdelay only matters for the position checks below.) */
+	if (v == 0 && !SPRITE_DEBUG)
+		return 0;
 	/* The value in the shift lookup table is _half_ the shift count we
 	need.  This is because we can't shift 32 bits at once (undefined
 	behaviour in C).  */

@@ -488,7 +488,7 @@ void event_init(void)
 	last_event2 = &dummy_event;
 }
 
-int current_hpos(void)
+int current_hpos_slow(void)
 {
 	int hp = current_hpos_safe();
 	if (hp < 0 || hp > 256) {
