@@ -1780,10 +1780,19 @@ static int canstretch(struct AmigaMonitor* mon)
 #ifdef PANDORY_PGO_KEYS
 // Profile-training builds only (-DPANDORY_PGO_KEYS, ports/pandory/pgo.sh; never in the device build): AMIBERRY_PGO_KEYS="ms:scancode:d;ms:scancode:u;ms:shot;ms:quit"
 // feeds key events (cabinet scancodes) to the keyboard handler at those wall-clock times, so a headless run under qemu can play a game.
+// Times are emulated video frames instead of milliseconds with AMIBERRY_PGO_FRAMES=1 (repeatable runs). "<t>:save" writes the state file
+// $AMIBERRY_PGO_STATE; "<t>:mark" calls pandory_bench_mark(), where the qemu profiler (ports/pandory/pgo/prof.c) takes a snapshot.
+#ifdef PANDORY_BENCH
+static void __gcov_dump(void) {}
+#else
 extern "C" void __gcov_dump(void);
+#endif
+extern int jit_cache_state(void);
+extern "C" __attribute__((noinline)) void pandory_bench_mark(void) { __asm__ volatile("nop"); }
 static void pandory_pgo_keys()
 {
-	struct Item { unsigned ms; int sc; int what; bool done; }; // what: 0 up, 1 down, 2 shot, 3 quit
+	struct Item { unsigned ms; int sc; int what; bool done; }; // what: 0 up, 1 down, 2 shot, 3 quit, 4 save, 5 mark
+	static const bool frames = getenv("AMIBERRY_PGO_FRAMES") != nullptr;
 	static std::vector<Item> items;
 	static bool parsed = false;
 	static Uint32 t0 = 0;
@@ -1802,13 +1811,24 @@ static void pandory_pgo_keys()
 			if (sscanf(tok.c_str(), "%u:%d:%1s", &ms, &sc, c) == 3)
 				items.push_back({ ms, sc, c[0] == 'd' ? 1 : 0, false });
 			else if (sscanf(tok.c_str(), "%u:%7s", &ms, c) == 2)
-				items.push_back({ ms, 0, std::string(c) == "shot" ? 2 : 3, false });
+				items.push_back({ ms, 0, std::string(c) == "shot" ? 2 : std::string(c) == "save" ? 4 : std::string(c) == "mark" ? 5 : 3, false });
 		}
 		write_log("pgo keys: %d events\n", (int)items.size());
 	}
-	const unsigned now = SDL_GetTicks() - t0;
+	static unsigned vs_last = 0, vs_sum = 0; // the counter restarts at an Amiga reset
+	if (vsync_counter != vs_last) { vs_sum++; vs_last = vsync_counter; }
+	const unsigned now = frames ? vs_sum : SDL_GetTicks() - t0;
+	static const bool hash = getenv("AMIBERRY_PGO_HASH") != nullptr;
+	static unsigned last_hash = 0;
+	if (hash && now != last_hash) { // one line per frame: picture, chip RAM and position; two builds that emulate the same print the same
+		last_hash = now;
+		auto fnv = [](const uae_u8* q, size_t n) { uint64_t h = 1469598103934665603ULL; const uint32_t* w = reinterpret_cast<const uint32_t*>(q); for (n /= 4; n--; w++) h = (h ^ *w) * 1099511628211ULL; return h; };
+		extern SDL_Surface* amiga_surface;
+		write_log("pgo hash %u pic %016llx ram %016llx pc %08x\n", now, amiga_surface ? (unsigned long long)fnv(static_cast<uae_u8*>(amiga_surface->pixels), size_t(amiga_surface->h) * amiga_surface->pitch) : 0ULL,
+			(unsigned long long)fnv(chipmem_bank.baseaddr, chipmem_bank.allocated_size), (unsigned)m68k_getpc());
+	}
 	static unsigned last_pc_log = 0;
-	if (now >= last_pc_log + 5000) { // where the emulated CPU is: ROM (0x00f8....) = waiting in exec/dos, RAM = the game
+	if (now >= last_pc_log + (frames ? 250 : 5000)) { // where the emulated CPU is: ROM (0x00f8....) = waiting in exec/dos, RAM = the game
 		last_pc_log = now;
 		write_log("pgo pc: %u ms, pc=%08x\n", now, (unsigned)m68k_getpc());
 	}
@@ -1817,8 +1837,13 @@ static void pandory_pgo_keys()
 			continue;
 		it.done = true;
 		if (it.what >= 2) {
-			write_log("pgo keys: %s at %u ms\n", it.what == 2 ? "screenshot" : "quit", now);
-			if (it.what == 2) {
+			write_log("pgo keys: action %d at %u, %u ms, pc=%08x cacr=%x jit=%d\n", it.what, now, SDL_GetTicks() - t0, (unsigned)m68k_getpc(), regs.cacr, jit_cache_state());
+			if (it.what == 4) {
+				savestate_initsave(getenv("AMIBERRY_PGO_STATE"), 1, 1, true); // no dialogs
+				save_state(getenv("AMIBERRY_PGO_STATE"), _T("bench"));
+			} else if (it.what == 5) {
+				pandory_bench_mark();
+			} else if (it.what == 2) {
 				inputdevice_add_inputcode(AKS_SCREENSHOT_FILE, 1, nullptr);
 			} else {
 				// Amiberry's own shutdown crashes under qemu with the dummy video driver, before the profile would be written:

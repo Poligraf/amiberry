@@ -2179,6 +2179,12 @@ void build_comp(void)
     if (cpu_level > 4)
         cpu_level--;
 
+#ifdef CPU_arm
+    /* the 12-bit [regs, #offset] of compemu_raw_endblock_pc_*() and compemu_raw_maybe_do_nothing() */
+    if ((uintptr)&countdown - (uintptr)&regs > 4095)
+        write_log("JIT: BROKEN BUILD, pissoff is %d bytes away from regs: the JIT will hang\n", (int)((uintptr)&countdown - (uintptr)&regs));
+#endif
+
 #ifdef PROFILE_UNTRANSLATED_INSNS
     regs.raw_cputbl_count = raw_cputbl_count;
 #endif
