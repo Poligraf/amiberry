@@ -28,3 +28,14 @@ its `sdk/gcc13/host-lib` in `LD_LIBRARY_PATH`). Its prebuilt `libstdc++.a` is no
 flac-1.4.3 mpg123-1.32.5 libmpeg2-0.5.1 libserialport portmidi`; libserialport needs `sh autogen.sh` first) are the upstream tarballs.
 Package: `ports/pandory/amiberry.sh` goes to `roms_pandory/scripts/`, the build's `amiberry`, `plugins/`, `data/`, `whdboot/`, `conf/`
 (with `ports/pandory/amiberry.conf`) and `ports/pandory/README.txt` to `pandory/amiberry/`.
+
+## Speed (2026-12-26)
+
+* Automatic frame skip (`src/include/pandory_frameskip.h`): a frame that ends late leaves the next picture undrawn, never two in a row; game, sound
+  and pace go on. `AMIBERRY_FRAMESKIP=0` switches it off. Not used with RTG, turbo, vsync or "max" CPU speed, or while a game reads the collision register.
+* `AMIBERRY_PROFILE=1` prints a `profile:` line every 120 frames (the launcher sets it).
+* Fast paths for bitplane fetch, copper waits, sprites and the event loop, checked frame by frame against the previous code (`pgo/bench/`).
+* Profile-guided build: `sh ports/pandory/pgo.sh gen`, train (`pgo/README.md`), `sh ports/pandory/pgo.sh use <folder>`.
+
+More unit tests: `tests/frameskip_test.cpp` (`g++ -std=c++17 -I../../../src/include`), `tests/scale_test.cpp`, and `tests/sprite_test.py` (its header
+has the command for the NEON version under qemu).

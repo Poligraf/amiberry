@@ -12,8 +12,10 @@ qemu-user and *plays* a game from a scenario file (timed key presses, screenshot
   emulated CPU is in the game (RAM) or idle in ROM (`00f81476`).
 * The hook that feeds the keys exists only in the instrumented build (`-DPANDORY_PGO_KEYS`).
 
-The JIT works under qemu-user. (Earlier notes said it hangs: that was an instrumented build reading the directory of a 773-file zip one
-byte at a time, which is fixed in `src/archivers/zip/unzip.cpp`.)
+The JIT works under qemu-user and is trained by `bench/`. Earlier notes said it hangs there. Two things were behind that, both fixed:
+* The JIT reaches the cycle countdown (`pissoff`) as `[regs, #offset]` with a 12-bit offset. It was a separate variable, and in the instrumented
+  build the linker put it out of reach, so the JIT looped forever. It is a member of `regs` now, with a compile-time check.
+* The directory of a 773-file zip volume was read one byte at a time, which took very long in an instrumented build (`src/archivers/zip/unzip.cpp`).
 
 ## Speed work and training from savestates: bench/
 
@@ -26,6 +28,7 @@ Work folder `BENCH_DIR` (not in git: it holds your savestates and game volumes):
 * `bench.sh <build> <tag> <games>`: instructions per emulated frame; `comb.py` lists the functions. Counts, not Cortex-A7 time.
 * `train-states.sh <instrumented binary> <frames> <games>`: plays from the savestates and writes the profiles, one folder per game;
   merge them with `gcov-tool merge`, then `../pgo.sh use`.
+* To check a PGO build the same way, configure `build-pgo` again with `-DPANDORY_BENCH=ON` after `pgo.sh use`, and compare its hashes too.
 * The hook runs every restored game at the A1200 quickstart's 14 MHz: a state saved at "max" speed makes results depend on the PC's timing.
 
 What does not work under qemu-user, learned the hard way:
