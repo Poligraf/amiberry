@@ -260,26 +260,8 @@ static bool event_check_vsync(void)
 	return false;
 }
 
-void do_cycles_cpu_fastest(int cycles_to_add)
+static void __attribute__((noinline)) do_cycles_events(int cycles_to_add)
 {
-#ifdef WITH_X86
-#if 0
-	if (x86_turbo_on) {
-		execute_other_cpu_single();
-	}
-#endif
-#endif
-
-	if (!currprefs.cpu_thread) {
-		if ((pissoff -= cycles_to_add) >= 0)
-			return;
-
-		cycles_to_add = -pissoff;
-		pissoff = 0;
-	} else {
-		pissoff = 0x40000000;
-	}
-
 	while ((nextevent - currcycle) <= cycles_to_add) {
 
 		if (is_syncline) {
@@ -303,6 +285,35 @@ void do_cycles_cpu_fastest(int cycles_to_add)
 		events_schedule ();
 	}
 	currcycle += cycles_to_add;
+}
+
+void do_cycles_cpu_fastest(int cycles_to_add)
+{
+#ifdef WITH_X86
+#if 0
+	if (x86_turbo_on) {
+		execute_other_cpu_single();
+	}
+#endif
+#endif
+
+	if (!currprefs.cpu_thread) {
+		const int left = pissoff - cycles_to_add;
+		if (left >= 0) {
+			pissoff = left;
+			return;
+		}
+		cycles_to_add = -left;
+		pissoff = 0;
+		/* no event due: by far the most calls (kept free of the loop below, so that they need no stack frame) */
+		if (nextevent - currcycle > cycles_to_add) {
+			currcycle += cycles_to_add;
+			return;
+		}
+	} else {
+		pissoff = 0x40000000;
+	}
+	do_cycles_events(cycles_to_add);
 }
 
 void do_cycles_cpu_norm(int cycles_to_add)

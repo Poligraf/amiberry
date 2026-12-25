@@ -3416,15 +3416,8 @@ STATIC_INLINE bool cant_this_last_line(void)
 static int decide_line_vpos = -1;
 
 /* This function is responsible for turning on datafetch if necessary. */
-static void decide_line(int hpos)
+static void __attribute__((noinline)) decide_line_slow(int hpos)
 {
-#ifndef PANDORY_CHECK
-	if (hpos <= last_decide_line_hpos && vpos == decide_line_vpos)
-		return;
-#else
-	const bool skip = hpos <= last_decide_line_hpos && vpos == decide_line_vpos;
-	const int was = diwstate, wascb = line_cyclebased;
-#endif
 	decide_line_vpos = vpos;
 	bool ecs = (currprefs.chipset_mask & CSMASK_ECS_AGNUS) != 0;
 
@@ -3442,10 +3435,6 @@ static void decide_line(int hpos)
 		SET_LINE_CYCLEBASED;
 	}
 
-#ifdef PANDORY_CHECK
-	if (skip && (was != diwstate || wascb != line_cyclebased))
-		write_log("CHECK FAILED decide_line vpos %d hpos %d\n", vpos, hpos);
-#endif
 	if (hpos <= last_decide_line_hpos)
 		return;
 
@@ -3614,6 +3603,21 @@ static void decide_line(int hpos)
 		do_sprites (hpos);
 
 	last_decide_line_hpos = hpos;
+}
+
+STATIC_INLINE void decide_line(int hpos)
+{
+	if (vpos == decide_line_vpos) {
+		if (hpos <= last_decide_line_hpos)
+			return;
+		/* Data fetch is running and the sprites are done: decide_line_slow() would only move last_decide_line_hpos on. */
+		if (fetch_state != fetch_not_started && !aga_plf_passed_stop2 && last_decide_line_hpos >= plfstrt
+			&& last_sprite_hpos >= SPR0_HPOS + 4 * MAX_SPRITES) {
+			last_decide_line_hpos = hpos;
+			return;
+		}
+	}
+	decide_line_slow(hpos);
 }
 
 /* Called when a color is about to be changed (write to a color register),
