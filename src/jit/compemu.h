@@ -135,6 +135,7 @@ typedef union {
 extern void compiler_exit(void);
 extern void build_comp(void);
 extern void set_cache_state(int enabled);
+extern int jit_cache_state(void);
 #ifdef JIT
 extern void flush_icache(int n);
 extern void flush_icache_hard(int n);

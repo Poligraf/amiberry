@@ -2555,9 +2555,20 @@ void safe_interrupt_set(int num, int id, bool i6)
 	}
 }
 
+#ifdef PANDORY_DX
+extern int pandory_t_sleep; // for the profile line (custom.cpp)
+#endif
+
 int cpu_sleep_millis(int ms)
 {
+#ifdef PANDORY_DX
+	const frame_time_t start = read_processor_time();
+	const int r = sleep_millis_main(ms);
+	pandory_t_sleep += (int)(read_processor_time() - start);
+	return r;
+#else
 	return sleep_millis_main(ms);
+#endif
 }
 
 static bool haltloop_do(int vsynctimeline, frame_time_t rpt_end, int lines)
@@ -3538,7 +3549,24 @@ static void m68k_run_jit(void)
 #endif
 
 	for (;;) {
-		((compiled_handler*)(pushall_call_handler))();
+		if (jit_cache_state()) {
+			((compiled_handler*)(pushall_call_handler))();
+		} else {
+			/* The 68k program has its instruction cache off, so no block will be translated: interpret in a plain loop instead of
+			   entering and leaving the JIT dispatcher, looking up block info and recording a block history for every few instructions. */
+			struct regstruct *r = &regs;
+			const bool fast = do_cycles == do_cycles_cpu_fastest;
+			do {
+				r->opcode = get_jit_opcode();
+				cpu_cycles = (*cpufunctbl[r->opcode])(r->opcode);
+				cpu_cycles = adjust_cycles(cpu_cycles);
+				/* the first lines of do_cycles_cpu_fastest(), without the call: most instructions end here */
+				if (fast && pissoff >= cpu_cycles)
+					pissoff -= cpu_cycles;
+				else
+					do_cycles(cpu_cycles);
+			} while (!r->spcflags && !uae_int_requested);
+		}
 		/* Whenever we return from that, we should check spcflags */
 		check_uae_int_request();
 		if (regs.spcflags) {
@@ -4065,7 +4093,18 @@ void restore_cpu_finish (void)
 {
 	if (!currprefs.fpu_model)
 		fpu_reset();
+#ifdef PANDORY_BENCH
+	currprefs.m68k_speed = changed_prefs.m68k_speed = M68K_SPEED_14MHZ_CYCLES; // the A1200 quickstart's speed, not the state file's
+#endif
 	init_m68k ();
+#ifdef JIT
+	/* The reset before a state restore switched the translator off, and only a write to CACR switches it on again:
+	   take it from the restored CACR, or the game runs interpreted from here on. */
+	if (currprefs.cachesize) {
+		set_cache_state(currprefs.cpu_model < 68040 ? (regs.cacr & 1) : ((regs.cacr & 0x8000) ? 1 : 0));
+		flush_icache(3);
+	}
+#endif
 	m68k_setpc_normal (regs.pc);
 	doint ();
 	fill_prefetch_quick ();

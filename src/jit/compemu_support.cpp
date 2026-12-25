@@ -1833,6 +1833,12 @@ void calc_disp_ea_020(int base, uae_u32 dp, int target)
     }
 }
 
+/* 0 while the 68k program keeps its instruction cache switched off: nothing is translated then */
+int jit_cache_state(void)
+{
+    return cache_enabled;
+}
+
 void set_cache_state(int enabled)
 {
     if (enabled != cache_enabled)
