@@ -37,7 +37,8 @@ static inline bool pandory_frameskip_next(pandory_frameskip& f, int late, int fr
    followed by a longer wait. At most two frames: after a hitch the game goes on from there instead of running fast. */
 static inline int pandory_frameskip_debt(const pandory_frameskip& f, int late, int frame_time)
 {
-	if (!f.on || late <= 0)
+	(void)f; // also with the skip off: games that draw every other frame have a long and a short frame in turn
+	if (late <= 0)
 		return 0;
 	return late < 2 * frame_time ? late : 2 * frame_time;
 }

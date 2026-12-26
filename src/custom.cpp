@@ -8157,11 +8157,16 @@ static int pandory_t_draw, pandory_t_show, pandory_t_wait; // microseconds in th
 int pandory_t_sleep; // microseconds slept in cpu_sleep_millis()
 int pandory_frame_slept; // the same, in the frame being emulated
 
+/* may a late frame be made up for by the next ones? */
+static bool pandory_keep_beat(void)
+{
+	return currprefs.m68k_speed >= 0 && !isvsync_chipset() && !adisplays[0].picasso_on && !currprefs.turbo_emulation
+		&& !currprefs.cpu_thread && !savestate_state;
+}
+
 static bool pandory_frameskip_allowed(void)
 {
-	struct amigadisplay *ad = &adisplays[0];
-	return currprefs.m68k_speed >= 0 && !isvsync_chipset() && !ad->picasso_on && !currprefs.turbo_emulation && currprefs.gfx_framerate <= 1
-		&& !currprefs.cpu_thread && !savestate_state && !(interlace_seen > 0 && currprefs.gfx_vresolution)
+	return pandory_keep_beat() && currprefs.gfx_framerate <= 1 && !(interlace_seen > 0 && currprefs.gfx_vresolution)
 		&& !(clxdat_ever_read && (unsigned)vsync_counter - clxdat_read_frame < 100);
 }
 
@@ -8433,7 +8438,7 @@ static bool framewait(void)
 #ifdef PANDORY_DX
 		pandory_t_wait += (int)(curr_time - start) - (pandory_t_sleep - slept);
 		/* Late: the next frame is still due on the old beat, so that a frame without a picture can make up for this one. */
-		const frame_time_t beat = curr_time - (pandory_frameskip_allowed() ? pandory_frameskip_debt(pandory_fs, pandory_frameskip_late(rpt_vsync(0), pandory_frame_slept), vstb) : 0);
+		const frame_time_t beat = curr_time - (pandory_keep_beat() ? pandory_frameskip_debt(pandory_fs, pandory_frameskip_late(rpt_vsync(0), pandory_frame_slept), vstb) : 0);
 		pandory_frame_slept = 0;
 		vsyncmintime = beat;
 		vsyncmaxtime = vsyncwaittime = beat + vstb;
