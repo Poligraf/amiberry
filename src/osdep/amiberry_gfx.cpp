@@ -2379,6 +2379,12 @@ void graphics_leave()
 
 	if (kmsdrm_detected)
 	{
+		// The menu and the game share one window and one renderer here: destroy each once. SDL answers a second time with an assertion
+		// that asks on the console what to do.
+		if (mon->gui_renderer == mon->amiga_renderer)
+			mon->gui_renderer = nullptr;
+		if (mon->gui_window == mon->amiga_window)
+			mon->gui_window = nullptr;
 		if (mon->amiga_renderer)
 		{
 			SDL_DestroyRenderer(mon->amiga_renderer);
