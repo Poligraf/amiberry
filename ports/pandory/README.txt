@@ -16,6 +16,7 @@ CONTROLS (cabinet)
   Start 1 + Start 2 together: open / close the Amiberry menu.
   Select (I / 9): the on-screen keyboard (the joystick moves, button 1 types).
   In the menu: A / K = Enter, B / L = Escape (resume), arrows move. Choose "Quit" in the menu to leave.
+  Buttons never type letters: when port 0 is the mouse (most one-player games), Player 2's buttons do nothing.
   Buttons not listed do nothing.
 
 SCREEN

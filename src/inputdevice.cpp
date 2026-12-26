@@ -8619,6 +8619,19 @@ static void sendmmcodes (int code, int newstate)
 }
 
 // main keyboard press/release entry point
+#ifdef PANDORY_DX
+/* a joystick port uses this key (setcompakbevent() put the port's event in the place of the letter) */
+bool inputdevice_key_on_gameport(int scancode)
+{
+	const struct uae_input_device *na = &keyboards[0];
+	for (int j = 0; j < MAX_INPUT_DEVICE_EVENTS && na->extra[j] >= 0; j++) {
+		if (na->extra[j] == scancode)
+			return na->port[j][0] > 0;
+	}
+	return false;
+}
+#endif
+
 int inputdevice_translatekeycode (int keyboard, int scancode, int state, bool alwaysrelease)
 {
 	// if not default keyboard and all events are empty: use default keyboard

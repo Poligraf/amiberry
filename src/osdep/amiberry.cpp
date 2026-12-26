@@ -1475,6 +1475,7 @@ void handle_joy_hat_motion_event(const SDL_Event& event)
 #include "pandory_keys.h"
 
 // Pandory DX cabinet keys (src/osdep/pandory_keys.h): Start (1 / 2) and Select (I / 9) never reach the Amiga as keys.
+extern bool inputdevice_key_on_gameport(int scancode); // inputdevice.cpp
 static pandory::StartTap pdx_start[2];
 static bool pdx_latched = false;
 static bool pdx_sent[2] = { false, false };
@@ -1488,8 +1489,10 @@ static bool pandory_key_event(const SDL_Event& event)
 			inputdevice_add_inputcode(AKS_OSK, 1, nullptr); // the on-screen keyboard
 		return true;
 	}
-	if (sc != SDL_SCANCODE_1 && sc != SDL_SCANCODE_2)
-		return false;
+	if (sc != SDL_SCANCODE_1 && sc != SDL_SCANCODE_2) {
+		static pandory::PlayerKeys player_keys;
+		return player_keys.Drop(sc, down, inputdevice_key_on_gameport(sc));
+	}
 	if (down) {
 		const Uint8* ks = SDL_GetKeyboardState(nullptr);
 		const bool other = ks[sc == SDL_SCANCODE_1 ? SDL_SCANCODE_2 : SDL_SCANCODE_1] != 0;

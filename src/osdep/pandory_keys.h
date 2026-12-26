@@ -7,6 +7,7 @@
 //   * Start (1 / 2): a tap is the Amiga Space / Return key (and the CD32 pad's Play); the first key of a 1+2 chord does nothing;
 //   * 1 + 2 together: the Amiberry menu (the GUI), and the same two keys close it;
 //   * Select (I / 9): the on-screen keyboard (joystick moves, button 1 types);
+//   * a player's button that no joystick port uses does nothing (it does not type its letter);
 //   * in the menu: A / K = Enter, B / L = Escape (resume).
 // The Start filter is pure (the clock is passed in) so that it can be unit-tested: ports/pandory/tests/start_test.cpp
 #pragma once
@@ -65,5 +66,26 @@ inline void ChordRelease(bool oneHeld, bool twoHeld, bool &latched) {
 	if (!oneHeld && !twoHeld)
 		latched = false;
 }
+
+// The players' buttons (A-F, K-P) and player 2's directions belong to a joystick port. When no port uses them (port 0 is a mouse
+// in most one-player games) they must not type letters on the Amiga keyboard. Decided at key-down, kept until the same key goes
+// up. Scancodes are USB HID numbers; the arrows stay the Amiga's cursor keys when no port uses them.
+class PlayerKeys {
+public:
+	static bool IsPlayerKey(int sc) {
+		return (sc >= 4 && sc <= 9) || (sc >= 14 && sc <= 19) || sc == 74 || sc == 75 || sc == 77 || sc == 78;
+	}
+	// `mapped`: a joystick port uses this key now. Returns: the emulated machine must not see this event.
+	bool Drop(int sc, bool down, bool mapped) {
+		if (!IsPlayerKey(sc))
+			return false;
+		if (down)
+			m_dropped[sc] = !mapped;
+		return m_dropped[sc];
+	}
+
+private:
+	bool m_dropped[80] = {};
+};
 
 } // namespace pandory

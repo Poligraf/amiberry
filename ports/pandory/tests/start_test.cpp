@@ -51,6 +51,15 @@ int main() {
 		ChordRelease(false, false, latched); CHECK(!latched);
 		CHECK(!ChordDown(false, false, true, latched)); CHECK(!ChordDown(true, true, true, latched));
 	}
+	{ PlayerKeys k; // A-F and K-P: with a joystick port they reach it, without one they do nothing
+		for (int sc = 0; sc < 512; sc++) {
+			const bool player = (sc >= 4 && sc <= 9) || (sc >= 14 && sc <= 19) || sc == 74 || sc == 75 || sc == 77 || sc == 78;
+			CHECK(!k.Drop(sc, true, true)); CHECK(!k.Drop(sc, false, true));
+			CHECK(k.Drop(sc, true, false) == player); CHECK(k.Drop(sc, false, false) == player);
+			CHECK(!k.Drop(sc, true, true)); CHECK(!k.Drop(sc, false, false)); // the port changes while the key is held: it still goes up
+			CHECK(k.Drop(sc, true, false) == player); CHECK(k.Drop(sc, false, true) == player);
+		}
+	}
 	if (fails) { std::printf("%d failures\n", fails); return 1; }
 	std::puts("start keys ok");
 }
