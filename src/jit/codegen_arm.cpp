@@ -607,6 +607,8 @@ LOWFUNC(NONE,NONE,2,raw_fmov_rr,(FW d, FR s))
 }
 LENDFUNC(NONE,NONE,2,raw_fmov_rr,(FW d, FR s))
 
+// LDRD/STRD need a 4-byte aligned address and Amiga memory only guarantees 2: otherwise every access is a trap that the kernel repairs.
+// Two LDR/STR work at any address (from amiberry-lite, 1ca39f58).
 LOWFUNC(NONE,WRITE,2,compemu_raw_fmov_mr_drop,(MEMW mem, FR s))
 {
   if(mem >= (uintptr) &regs && mem < (uintptr) &regs + 1020 && ((mem - (uintptr) &regs) & 0x3) == 0) {
@@ -617,7 +619,8 @@ LOWFUNC(NONE,WRITE,2,compemu_raw_fmov_mr_drop,(MEMW mem, FR s))
 	  VSTR64_dRi(s, REG_WORK3, 0);
 	else {
 	  VMOV64_rrd(REG_WORK1, REG_WORK2, s);
-	  STRD_rRI(REG_WORK1, REG_WORK3, 0);
+	  STR_rRI(REG_WORK1, REG_WORK3, 0);
+	  STR_rRI(REG_WORK2, REG_WORK3, 4);
 	}
   }
 }
@@ -632,7 +635,8 @@ LOWFUNC(NONE,READ,2,compemu_raw_fmov_rm,(FW d, MEMR mem))
 	if((mem & 0x3) == 0)
 	  VLDR64_dRi(d, REG_WORK3, 0);
 	else {
-		LDRD_rRI(REG_WORK1, REG_WORK3, 0);
+		LDR_rRI(REG_WORK1, REG_WORK3, 0);
+		LDR_rRI(REG_WORK2, REG_WORK3, 4);
 		VMOV64_drr(d, REG_WORK1, REG_WORK2);
 	}
   }
@@ -752,7 +756,8 @@ LOWFUNC(NONE,READ,2,raw_fmov_d_rm,(FW r, MEMR m))
   if((m & 0x3) == 0)
 	VLDR64_dRi(r, REG_WORK3, 0);
   else {
-	LDRD_rRI(REG_WORK1, REG_WORK3, 0);
+	LDR_rRI(REG_WORK1, REG_WORK3, 0);
+	LDR_rRI(REG_WORK2, REG_WORK3, 4);
 	VMOV64_drr(r, REG_WORK1, REG_WORK2);
   }
 }
@@ -761,7 +766,12 @@ LENDFUNC(NONE,READ,2,raw_fmov_d_rm,(FW r, MEMR m))
 LOWFUNC(NONE,READ,2,raw_fmovs_rm,(FW r, MEMR m))
 {
   LOAD_U32(REG_WORK1, m);
-  VLDR32_sRi(SCRATCH_F32_1, REG_WORK1, 0);
+  if((m & 0x3) == 0)
+	VLDR32_sRi(SCRATCH_F32_1, REG_WORK1, 0);
+  else {	// VLDR faults on such an address, LDR does not
+	LDR_rRI(REG_WORK1, REG_WORK1, 0);
+	VMOVi_from_ARM_dr(SCRATCH_F64_1, REG_WORK1, 0);
+  }
   VCVT32to64_ds(r, SCRATCH_F32_1);
 }
 LENDFUNC(NONE,READ,2,raw_fmovs_rm,(FW r, MEMR m))
@@ -954,7 +964,7 @@ LOWFUNC(NONE,WRITE,2,raw_fp_from_exten_mr,(RR4 adr, FR s))
   VREV64_8_dd(SCRATCH_F64_1, SCRATCH_F64_1);
   VMOV64_rrd(REG_WORK1, REG_WORK2, SCRATCH_F64_1);
   ORR_rri(REG_WORK1, REG_WORK1, 0x80);  			// insert explicit 1
-#ifdef ARMV6T2
+#ifdef ALLOW_UNALIGNED_LDRD
   STRD_rRI(REG_WORK1, REG_WORK3, 4);
 #else
   STR_rRI(REG_WORK1, REG_WORK3, 4);
@@ -977,7 +987,7 @@ LOWFUNC(NONE,WRITE,2,raw_fp_from_exten_mr,(RR4 adr, FR s))
 	ADD_rrr(REG_WORK3, adr, R_MEMSTART);
 
   REV_rr(REG_WORK1, REG_WORK1);
-#ifdef ARMV6T2
+#ifdef ALLOW_UNALIGNED_LDRD
   STRD_rR(REG_WORK1, REG_WORK3);
 #else
   STR_rR(REG_WORK1, REG_WORK3);
@@ -994,7 +1004,7 @@ LOWFUNC(NONE,READ,2,raw_fp_to_exten_rm,(FW d, RR4 adr))
 {
 	ADD_rrr(REG_WORK3, adr, R_MEMSTART);
 
-#ifdef ARMV6T2
+#ifdef ALLOW_UNALIGNED_LDRD
 	LDRD_rRI(REG_WORK1, REG_WORK3, 4);
 #else
 	LDR_rRI(REG_WORK1, REG_WORK3, 4);
@@ -1050,14 +1060,16 @@ LOWFUNC(NONE,WRITE,2,raw_fp_from_double_mr,(RR4 adr, FR s))
 	ADD_rrr(REG_WORK3, adr, R_MEMSTART);
 	VREV64_8_dd(SCRATCH_F64_1, s);
   VMOV64_rrd(REG_WORK1, REG_WORK2, SCRATCH_F64_1);
-  STRD_rRI(REG_WORK1, REG_WORK3, 0);
+  STR_rRI(REG_WORK1, REG_WORK3, 0);
+  STR_rRI(REG_WORK2, REG_WORK3, 4);
 }
 LENDFUNC(NONE,WRITE,2,raw_fp_from_double_mr,(RR4 adr, FR s))
 
 LOWFUNC(NONE,READ,2,raw_fp_to_double_rm,(FW d, RR4 adr))
 {
 	ADD_rrr(REG_WORK3, adr, R_MEMSTART);
-	LDRD_rRI(REG_WORK1, REG_WORK3, 0);
+	LDR_rRI(REG_WORK1, REG_WORK3, 0);
+	LDR_rRI(REG_WORK2, REG_WORK3, 4);
 	VMOV64_drr(d, REG_WORK1, REG_WORK2);
   VREV64_8_dd(d, d);
 }
