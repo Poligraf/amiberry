@@ -12,6 +12,9 @@
 #include <guisan/sdl.hpp>
 
 #include "sysdeps.h"
+#ifdef PANDORY_DX
+#include "pandory_display.h"
+#endif
 #include "uae.h"
 #include "options.h"
 #include "keybuf.h"
@@ -533,11 +536,17 @@ void gui_display(int shortcut)
 	}
 	else if (shortcut >= 0 && shortcut < 4)
 	{
+#ifdef PANDORY_DX
+		pandory::display().call([&] {
+#endif
 		amiberry_gui_init();
 		gui_widgets_init();
 		disk_selection(shortcut, &changed_prefs);
 		gui_widgets_halt();
 		amiberry_gui_halt();
+#ifdef PANDORY_DX
+		});
+#endif
 	}
 
 	reset_sound();
@@ -748,7 +757,11 @@ void gui_message(const char* format, ...)
 	vsprintf(msg, format, parms);
 	va_end(parms);
 
+#ifdef PANDORY_DX
+	pandory::display().call([&] { ShowMessage("", msg, "", "", "Ok", ""); });
+#else
 	ShowMessage("", msg, "", "", "Ok", "");
+#endif
 }
 
 void notify_user(int msg)

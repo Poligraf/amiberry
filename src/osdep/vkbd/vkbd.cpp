@@ -6,6 +6,9 @@
 #include "vkbd.h"
 #include "keyboard.h"
 #include "sysdeps.h"
+#ifdef PANDORY_DX
+#include "pandory_display.h"
+#endif
 #include "uae.h"
 #include "amiberry_gfx.h"
 
@@ -704,6 +707,9 @@ static int vkbd_find_index(int key)
 
 void vkbd_update_position_from_texture()
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(vkbd_update_position_from_texture())
+#endif
 	int width, height;
 	SDL_QueryTexture(vkbdTexture, nullptr, nullptr, &width, &height);
 	int renderedWidth = crop_rect.w, rendererHeight = crop_rect.h;
@@ -717,6 +723,9 @@ void vkbd_update_position_from_texture()
 
 void vkbd_update(bool createTextures)
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(vkbd_update(createTextures))
+#endif
 	AmigaMonitor* mon = &AMonitors[0];
 
 	switch (vkbdLanguage)
@@ -881,6 +890,9 @@ void vkbd_init(void)
 
 void vkbd_quit(void)
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(vkbd_quit())
+#endif
 	if (vkbdTexture != nullptr)
 	{
 		SDL_DestroyTexture(vkbdTexture);
@@ -944,11 +956,17 @@ static void vkbd_update_current_xy()
 	vkbdCurrentY = std::min(maxY, vkbdCurrentY);
 }
 
+// shown, or still sliding away
+bool vkbd_on_screen(void)
+{
+	return vkbdShow || vkbdCurrentX != vkbdStartX || vkbdCurrentY != vkbdStartY;
+}
+
 void vkbd_redraw(void)
 {
 	AmigaMonitor* mon = &AMonitors[0];
 
-	if (!vkbdShow && vkbdCurrentX == vkbdStartX && vkbdCurrentY == vkbdStartY)
+	if (!vkbd_on_screen())
 	{
 		return;
 	}

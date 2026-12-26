@@ -12,6 +12,9 @@
 #include "SelectorEntry.hpp"
 
 #include "sysdeps.h"
+#ifdef PANDORY_DX
+#include "pandory_display.h"
+#endif
 #include "config.h"
 #include "options.h"
 #include "memory.h"
@@ -1233,6 +1236,9 @@ void disable_resume()
 
 void run_gui()
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(run_gui())
+#endif
 	gui_running = true;
 	gui_rtarea_flags_onenter = gui_create_rtarea_flag(&currprefs);
 

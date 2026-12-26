@@ -19,6 +19,9 @@
 #include <algorithm>
 #include <execinfo.h>
 #include "sysdeps.h"
+#ifdef PANDORY_DX
+#include "pandory_display.h"
+#endif
 #include "options.h"
 #include "audio.h"
 #include "sounddep/sound.h"
@@ -4573,6 +4576,9 @@ int main(int argc, char* argv[])
 
 	logging_cleanup();
 
+#ifdef PANDORY_DX
+	pandory::display().stop();
+#endif
 	SDL_Quit();
 
 	if (host_poweroff)
@@ -4647,6 +4653,10 @@ void drawbridge_update_profiles(uae_prefs* p)
 
 bool is_mainthread()
 {
+#ifdef PANDORY_DX
+	if (pandory::display().on() && pandory::display().here())
+		return true; // it only runs such code for the main thread, which waits
+#endif
 	return uae_thread_get_id(nullptr) == mainthreadid;
 }
 

@@ -31,6 +31,9 @@ happening, all ports should restrict window widths to be multiples of 16 pixels.
 
 #include "sysconfig.h"
 #include "sysdeps.h"
+#ifdef PANDORY_DX
+#include "pandory_display.h"
+#endif
 
 #include <ctype.h>
 #include <assert.h>
@@ -3992,6 +3995,9 @@ static void draw_frame_extras(struct vidbuffer *vb, int y_start, int y_end)
 
 void draw_lines(int end, int section)
 {
+#ifdef PANDORY_DX
+	pandory::display().wait_uploaded(); // the last picture may still be on its way out of this buffer
+#endif
 	int monid = 0;
 	struct vidbuf_description *vidinfo = &adisplays[monid].gfxvidinfo;
 	struct vidbuffer *vb = &vidinfo->drawbuffer;
@@ -4135,6 +4141,9 @@ static void setspecialmonitorpos(struct vidbuffer *vb)
 
 static void finish_drawing_frame(bool drawlines)
 {
+#ifdef PANDORY_DX
+	pandory::display().wait_uploaded();
+#endif
 	int monid = 0;
 	struct amigadisplay *ad = &adisplays[monid];
 	struct vidbuf_description *vidinfo = &ad->gfxvidinfo;

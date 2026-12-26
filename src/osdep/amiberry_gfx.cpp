@@ -9,6 +9,9 @@
 #include <iostream>
 
 #include "sysdeps.h"
+#ifdef PANDORY_DX
+#include "pandory_display.h"
+#endif
 #include "options.h"
 #include "audio.h"
 #include "uae.h"
@@ -150,6 +153,9 @@ bool isModeAspectRatioExact(SDL_DisplayMode* mode, const int width, const int he
 void set_scaling_option(const uae_prefs* p, const int width, const int height)
 {
 #ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(set_scaling_option(p, width, height))
+#endif
+#ifdef PANDORY_DX
 	// Pandory DX, "auto" scaling on a 720p or bigger output: nearest-neighbour at the largest whole-number scale, aspect correct
 	// (src/osdep/pandory_scale.h). Below 720p, and for a method chosen in the menu, nothing changes.
 	if (p->scaling_method == -1 && pandory::UseIntegerScale(sdl_mode.w, sdl_mode.h, width, height)) {
@@ -231,6 +237,9 @@ static float SDL2_getrefreshrate(int monid)
 
 static void SDL2_init()
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(SDL2_init())
+#endif
 	struct AmigaMonitor* mon = &AMonitors[0];
 	write_log("Getting Current Video Driver...\n");
 	sdl_video_driver = SDL_GetCurrentVideoDriver();
@@ -355,6 +364,9 @@ static void SDL2_init()
 
 static bool SDL2_alloctexture(int monid, int w, int h, int depth)
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY_RETURN(bool, SDL2_alloctexture(monid, w, h, depth))
+#endif
 	if (w == 0 || h == 0)
 		return false;
 #ifdef USE_OPENGL
@@ -951,6 +963,9 @@ void show_screen(int monid, int mode)
 	// RTG status line is handled in P96 code, this is for native modes only
 	if ((currprefs.leds_on_screen & STATUSLINE_CHIPSET) && !rtg)
 	{
+#ifdef PANDORY_DX
+		pandory::display().wait_uploaded();
+#endif
 		update_leds(monid);
 	}
 
@@ -966,6 +981,24 @@ void show_screen(int monid, int mode)
 #else
 	if (amiga_texture == nullptr || amiga_surface == nullptr)
 		return;
+#ifdef PANDORY_DX
+	if (!pandory::display().here()) {
+		if (!rtg && !(vkbd_allowed(monid) && vkbd_on_screen())) {
+			pandory::display().post_picture(
+				[] { SDL_UpdateTexture(amiga_texture, nullptr, amiga_surface->pixels, amiga_surface->pitch); },
+				[mon] {
+					SDL_RenderClear(mon->amiga_renderer);
+					SDL_RenderCopyEx(mon->amiga_renderer, amiga_texture, &crop_rect, &renderQuad, amiberry_options.rotation_angle, nullptr, SDL_FLIP_NONE);
+					SDL_RenderPresent(mon->amiga_renderer);
+				});
+		} else {
+			pandory::display().call([&] { show_screen(monid, mode); });
+		}
+		last_synctime = read_processor_time();
+		idletime += last_synctime - start;
+		return;
+	}
+#endif
 	SDL_RenderClear(mon->amiga_renderer);
 	SDL_UpdateTexture(amiga_texture, nullptr, amiga_surface->pixels, amiga_surface->pitch);
 	SDL_RenderCopyEx(mon->amiga_renderer, amiga_texture, &crop_rect, &renderQuad, amiberry_options.rotation_angle, nullptr, SDL_FLIP_NONE);
@@ -2323,6 +2356,9 @@ int graphics_setup()
 
 void graphics_leave()
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(graphics_leave())
+#endif
 	struct AmigaMonitor* mon = &AMonitors[0];
 	close_windows(mon);
 
@@ -2357,6 +2393,9 @@ void graphics_leave()
 
 void close_windows(struct AmigaMonitor* mon)
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(close_windows(mon))
+#endif
 	reset_sound();
 	graphics_subshutdown();
 
@@ -2430,6 +2469,9 @@ static void allocsoftbuffer(int monid, const TCHAR* name, struct vidbuffer* buf,
 static int oldtex_w[MAX_AMIGAMONITORS], oldtex_h[MAX_AMIGAMONITORS], oldtex_rtg[MAX_AMIGAMONITORS];
 bool target_graphics_buffer_update(int monid, bool force)
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY_RETURN(bool, target_graphics_buffer_update(monid, force))
+#endif
 	struct AmigaMonitor* mon = &AMonitors[monid];
 	struct vidbuf_description* avidinfo = &adisplays[monid].gfxvidinfo;
 	struct picasso96_state_struct* state = &picasso96_state[monid];
@@ -2574,6 +2616,9 @@ void updatedisplayarea(int monid)
 
 void updatewinfsmode(int monid, struct uae_prefs* p)
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(updatewinfsmode(monid, p))
+#endif
 	const struct AmigaMonitor* mon = &AMonitors[monid];
 	auto* const ad = &adisplays[monid];
 	const int id = ad->picasso_on ? APMODE_RTG : APMODE_NATIVE;
@@ -2788,6 +2833,9 @@ void destroy_crtemu()
 
 void graphics_subshutdown()
 {
+#ifdef PANDORY_DX
+	PANDORY_ON_DISPLAY(graphics_subshutdown())
+#endif
 	reset_sound();
 
 	SDL_FreeSurface(amiga_surface);
@@ -2833,6 +2881,9 @@ void auto_crop_image()
 		last_cy = cy;
 		force_auto_crop = false;
 
+#ifdef PANDORY_DX
+		pandory::display().call([&] {
+#endif
 		int width = cw;
 		int height = ch;
 		if (currprefs.gfx_vresolution == VRES_NONDOUBLE)
@@ -2866,6 +2917,9 @@ void auto_crop_image()
 		{
 			vkbd_update_position_from_texture();
 		}
+#endif
+#ifdef PANDORY_DX
+		});
 #endif
 	}
 
