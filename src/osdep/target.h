@@ -79,6 +79,7 @@ void run_gui(void);
 void gui_widgets_halt();
 void amiberry_gui_halt();
 void init_max_signals(void);
+void install_fault_handlers();
 void wait_for_vsync(void);
 unsigned long target_lastsynctime(void);
 

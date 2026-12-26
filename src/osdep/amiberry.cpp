@@ -273,6 +273,28 @@ extern void signal_segv(int signum, siginfo_t* info, void* ptr);
 extern void signal_buserror(int signum, siginfo_t* info, void* ptr);
 extern void signal_term(int signum, siginfo_t* info, void* ptr);
 
+// The JIT's direct memory access needs signal_segv() to see the original fault. SDL's console keyboard code (KMSDRM) puts its own handlers for
+// the same signals on top while it starts: those raise() the signal again and the fault's context is lost, so a Kickstart that probes for
+// memory crashes the emulator. Take the signals back after SDL_Init() and after the menu (from amiberry-lite, d92afc00).
+void install_fault_handlers()
+{
+#if defined(CPU_arm)
+	const struct { int sig; const char* name; void (*handler)(int, siginfo_t*, void*); } faults[] = {
+		{ SIGSEGV, "SIGSEGV", signal_segv }, { SIGILL, "SIGILL", signal_segv }, { SIGBUS, "SIGBUS", signal_buserror } };
+	for (const auto& f : faults) {
+		struct sigaction old{}, action{};
+		action.sa_sigaction = f.handler;
+		action.sa_flags = SA_SIGINFO;
+		if (sigaction(f.sig, &action, &old) < 0) {
+			printf("Failed to set signal handler (%s).\n", f.name);
+			abort();
+		}
+		if (old.sa_handler != SIG_DFL && old.sa_handler != SIG_IGN && old.sa_sigaction != f.handler)
+			write_log("%s handler taken back from SDL\n", f.name);
+	}
+#endif
+}
+
 extern void SetLastActiveConfig(const char* filename);
 
 std::string home_dir;
@@ -4460,28 +4482,7 @@ int main(int argc, char* argv[])
 	snprintf(savestate_fname, sizeof savestate_fname, "%s/default.ads", fix_trailing(savestate_dir).c_str());
 	logging_init();
 #if defined (CPU_arm)
-	memset(&action, 0, sizeof action);
-	action.sa_sigaction = signal_segv;
-	action.sa_flags = SA_SIGINFO;
-	if (sigaction(SIGSEGV, &action, nullptr) < 0)
-	{
-		printf("Failed to set signal handler (SIGSEGV).\n");
-		abort();
-	}
-	if (sigaction(SIGILL, &action, nullptr) < 0)
-	{
-		printf("Failed to set signal handler (SIGILL).\n");
-		abort();
-	}
-
-	memset(&action, 0, sizeof action);
-	action.sa_sigaction = signal_buserror;
-	action.sa_flags = SA_SIGINFO;
-	if (sigaction(SIGBUS, &action, nullptr) < 0)
-	{
-		printf("Failed to set signal handler (SIGBUS).\n");
-		abort();
-	}
+	install_fault_handlers();
 
 	memset(&action, 0, sizeof action);
 	action.sa_sigaction = signal_term;
@@ -4503,6 +4504,7 @@ int main(int argc, char* argv[])
 		write_log("SDL could not initialize! SDL_Error: %s\n", SDL_GetError());
 		abort();
 	}
+	install_fault_handlers();
 #ifdef USE_OPENGL
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
