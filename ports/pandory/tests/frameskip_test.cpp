@@ -7,7 +7,7 @@ static int bad;
 
 struct result { double fps; unsigned skipped; bool two; int debt; };
 
-static result run(int logic, int picture, bool on, bool allowed, int hitch_at = -1)
+static result run(int logic, int picture, bool on, bool allowed, int hitch_at = -1, int sound_sleep = 0)
 {
 	const int T = 20000;
 	pandory_frameskip f; f.on = on;
@@ -16,11 +16,14 @@ static result run(int logic, int picture, bool on, bool allowed, int hitch_at = 
 	const int N = 5000;
 	for (int i = 0; i < N; i++) {
 		now += logic + (skip ? 0 : picture) + (i == hitch_at ? 3000000 : 0);
+		const int slept = i % 3 == 0 ? sound_sleep : 0; // the sound card takes its buffer every third frame
+		now += slept;
 		const bool was = skip;
-		skip = pandory_frameskip_next(f, int(now - due), T, allowed);
+		skip = pandory_frameskip_next(f, pandory_frameskip_late(int(now - due), slept), T, allowed);
 		if (was && skip) two = true;
+		const int late = pandory_frameskip_late(int(now - due), slept);
 		if (now < due) now = due;
-		const int d = pandory_frameskip_debt(f, int(now - due), T);
+		const int d = pandory_frameskip_debt(f, late, T);
 		if (d > maxdebt) maxdebt = d;
 		due = now - d + T;
 	}
@@ -42,6 +45,8 @@ int main()
 	CHECK(!r.two && r.skipped >= 2499, "too slow even so: every second picture, never two in a row (%u)", r.skipped);
 	r = run(8000, 6000, true, true, 100);
 	CHECK(r.debt <= 40000 && r.skipped <= 3, "a 3 s hitch: debt %d, %u skipped", r.debt, r.skipped);
+	r = run(6000, 4000, true, true, -1, 26000);
+	CHECK(r.skipped == 0, "waiting for the sound card is not being late: %u skipped", r.skipped);
 	printf(bad ? "%d checks FAILED\n" : "frameskip: all checks passed\n", bad);
 	return bad != 0;
 }

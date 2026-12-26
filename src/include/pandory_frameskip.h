@@ -15,6 +15,13 @@ struct pandory_frameskip
 	unsigned frames = 0, skipped = 0;
 };
 
+/* Late because of work? Upstream also sleeps in the middle of a frame until the sound card has taken its buffer (46 ms at a time by
+   default), which ends the frame late with the CPU idle. Leaving pictures out does not help there: slept does not count. */
+static inline int pandory_frameskip_late(int late, int slept)
+{
+	return late > 0 ? (late > slept ? late - slept : 0) : late;
+}
+
 /* At the end of an emulated frame. late: how long after its due time it ended (negative: early). allowed: nothing on the screen or in
    the game needs every picture. Returns true when the next frame's picture is to be left out. */
 static inline bool pandory_frameskip_next(pandory_frameskip& f, int late, int frame_time, bool allowed)

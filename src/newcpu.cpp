@@ -2555,7 +2555,7 @@ void safe_interrupt_set(int num, int id, bool i6)
 }
 
 #ifdef PANDORY_DX
-extern int pandory_t_sleep; // for the profile line (custom.cpp)
+extern int pandory_t_sleep, pandory_frame_slept; // for the profile line and the frame skip (custom.cpp)
 #endif
 
 int cpu_sleep_millis(int ms)
@@ -2563,7 +2563,9 @@ int cpu_sleep_millis(int ms)
 #ifdef PANDORY_DX
 	const frame_time_t start = read_processor_time();
 	const int r = sleep_millis_main(ms);
-	pandory_t_sleep += (int)(read_processor_time() - start);
+	const int slept = (int)(read_processor_time() - start);
+	pandory_t_sleep += slept;
+	pandory_frame_slept += slept;
 	return r;
 #else
 	return sleep_millis_main(ms);

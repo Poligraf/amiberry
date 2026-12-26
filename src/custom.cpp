@@ -8155,6 +8155,7 @@ static pandory_frameskip pandory_fs;
 static bool pandory_drawn = true; // the frame that has just ended has a new picture
 static int pandory_t_draw, pandory_t_show, pandory_t_wait; // microseconds in this profile window
 int pandory_t_sleep; // microseconds slept in cpu_sleep_millis()
+int pandory_frame_slept; // the same, in the frame being emulated
 
 static bool pandory_frameskip_allowed(void)
 {
@@ -8178,7 +8179,7 @@ bool pandory_frameskip_vsync(void)
 			write_log("profile: off (AMIBERRY_PROFILE=1 in the launcher switches it on)\n");
 	}
 	pandory_drawn = !pandory_fs.skipping;
-	return pandory_frameskip_next(pandory_fs, (int)(read_processor_time() - vsyncwaittime), vsynctimebase, pandory_frameskip_allowed());
+	return pandory_frameskip_next(pandory_fs, pandory_frameskip_late((int)(read_processor_time() - vsyncwaittime), pandory_frame_slept), vsynctimebase, pandory_frameskip_allowed());
 }
 
 /* profile: one line on stderr (the launcher's log) every 120 frames; a pause, a menu or a loading screen restarts the window */
@@ -8432,7 +8433,8 @@ static bool framewait(void)
 #ifdef PANDORY_DX
 		pandory_t_wait += (int)(curr_time - start) - (pandory_t_sleep - slept);
 		/* Late: the next frame is still due on the old beat, so that a frame without a picture can make up for this one. */
-		const frame_time_t beat = curr_time - (pandory_frameskip_allowed() ? pandory_frameskip_debt(pandory_fs, rpt_vsync(0), vstb) : 0);
+		const frame_time_t beat = curr_time - (pandory_frameskip_allowed() ? pandory_frameskip_debt(pandory_fs, pandory_frameskip_late(rpt_vsync(0), pandory_frame_slept), vstb) : 0);
+		pandory_frame_slept = 0;
 		vsyncmintime = beat;
 		vsyncmaxtime = vsyncwaittime = beat + vstb;
 		if (frame_rendered && pandory_drawn) {
