@@ -28,8 +28,8 @@ SPEED
   Turn it off in menu > CPU > JIT if a game misbehaves.
 - Frame skip: when a game runs late, the next picture is left out (never two in a row) so that game and sound keep their speed.
   AMIBERRY_FRAMESKIP=0 in the launcher (amiberry.sh) switches it off. AMIBERRY_PROFILE=1 there writes frame timing to amiberry.log.
-- Try it off, too: the JIT helps games that need a fast processor (3D games). Action games that lean on the graphics chips can be faster without it:
-  Agony is.
+- At an A1200's real speed the graphics chips are the load, not the processor: measured on the device, the JIT made no real difference in
+  Banshee and Alien Breed 3D, and Agony ran a little faster without it.
 - The picture is drawn and sent to the screen on two other processor cores. If a game's picture looks wrong, AMIBERRY_EARLY_DRAW=0 or
   AMIBERRY_DISPLAY_THREAD=0 in the launcher switches one or the other off (slower).
 
