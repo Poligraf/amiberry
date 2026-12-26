@@ -33,9 +33,16 @@ Package: `ports/pandory/amiberry.sh` goes to `roms_pandory/scripts/`, the build'
 
 * Automatic frame skip (`src/include/pandory_frameskip.h`): a frame that ends late leaves the next picture undrawn, never two in a row; game, sound
   and pace go on. `AMIBERRY_FRAMESKIP=0` switches it off. Not used with RTG, turbo, vsync or "max" CPU speed, or while a game reads the collision register.
+* Display thread (`src/osdep/pandory_display.h`): one thread owns the window, renderer and GL context (the device loses later pictures when a
+  context changes threads); `show_screen()` hands it a picture and returns. Any new code that touches the renderer goes through
+  `PANDORY_ON_DISPLAY`. `AMIBERRY_DISPLAY_THREAD=0`: off.
+* Lines are drawn during the frame (`draw_early()` in `drawing.cpp`; upstream's in-frame signal did nothing), 4 lines behind the emulation.
+  `AMIBERRY_EARLY_DRAW=0`: off. `#define PANDORY_TEST_DRAW` at the top of `drawing.cpp` makes a test build that draws every picture a second
+  time and prints `drawtest:` lines with the number of lines that differ (must be 0; `EARLY_MARGIN = -2` must fail).
+* A profile recorded on the cabinet with the JIT on was not measurably better than the qemu one (2026-12-26).
 * `AMIBERRY_PROFILE=1` prints a `profile:` line every 120 frames (the launcher sets it).
 * Fast paths for bitplane fetch, copper waits, sprites and the event loop, checked frame by frame against the previous code (`pgo/bench/`).
 * Profile-guided build: `sh ports/pandory/pgo.sh gen`, train (`pgo/README.md`), `sh ports/pandory/pgo.sh use <folder>`.
 
-More unit tests: `tests/frameskip_test.cpp` (`g++ -std=c++17 -I../../../src/include`), `tests/scale_test.cpp`, and `tests/sprite_test.py` (its header
+More unit tests: `tests/display_test.cpp` (header line; run it with `-fsanitize=thread`), `tests/frameskip_test.cpp` (`g++ -std=c++17 -I../../../src/include`), `tests/scale_test.cpp`, and `tests/sprite_test.py` (its header
 has the command for the NEON version under qemu).
