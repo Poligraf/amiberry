@@ -9658,6 +9658,9 @@ void custom_cpuchange(void)
 
 void custom_reset(bool hardreset, bool keyboardreset)
 {
+#ifdef PANDORY_DX
+	drawing_thread_wait_idle(); // it may be drawing lines from the tables reset here
+#endif
 	if (hardreset) {
 		board_prefs_changed(-1, -1);
 	}

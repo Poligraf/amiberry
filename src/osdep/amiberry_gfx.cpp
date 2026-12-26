@@ -951,6 +951,21 @@ float target_adjust_vblank_hz(int monid, float hz)
 	return hz;
 }
 
+#ifdef PANDORY_DX
+// Only the part that is shown (and 2 pixels around it, for the linear filter): the copy is the expensive part of a picture.
+static void upload_picture()
+{
+	int w = 0, h = 0;
+	SDL_QueryTexture(amiga_texture, nullptr, nullptr, &w, &h);
+	const SDL_Rect all = { 0, 0, w, h };
+	SDL_Rect r = { crop_rect.x - 2, crop_rect.y - 2, crop_rect.w + 4, crop_rect.h + 4 };
+	if (amiberry_options.rotation_angle != 0 || !SDL_IntersectRect(&r, &all, &r))
+		r = all;
+	const auto* p = static_cast<const Uint8*>(amiga_surface->pixels) + r.y * amiga_surface->pitch + r.x * amiga_surface->format->BytesPerPixel;
+	SDL_UpdateTexture(amiga_texture, &r, p, amiga_surface->pitch);
+}
+#endif
+
 void show_screen(int monid, int mode)
 {
 	AmigaMonitor* mon = &AMonitors[monid];
@@ -985,7 +1000,7 @@ void show_screen(int monid, int mode)
 	if (!pandory::display().here()) {
 		if (!rtg && !(vkbd_allowed(monid) && vkbd_on_screen())) {
 			pandory::display().post_picture(
-				[] { SDL_UpdateTexture(amiga_texture, nullptr, amiga_surface->pixels, amiga_surface->pitch); },
+				upload_picture,
 				[mon] {
 					SDL_RenderClear(mon->amiga_renderer);
 					SDL_RenderCopyEx(mon->amiga_renderer, amiga_texture, &crop_rect, &renderQuad, amiberry_options.rotation_angle, nullptr, SDL_FLIP_NONE);
@@ -2399,6 +2414,9 @@ void close_windows(struct AmigaMonitor* mon)
 	reset_sound();
 	graphics_subshutdown();
 
+	if (currprefs.vkbd_enabled)
+		vkbd_quit(); // its textures go before the renderer they belong to
+
 #ifdef USE_OPENGL
 	destroy_crtemu();
 #else
@@ -2427,9 +2445,6 @@ void close_windows(struct AmigaMonitor* mon)
 		SDL_DestroyWindow(mon->amiga_window);
 		mon->amiga_window = nullptr;
 	}
-
-	if (currprefs.vkbd_enabled)
-		vkbd_quit();
 }
 
 float target_getcurrentvblankrate(int monid)

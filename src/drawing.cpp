@@ -31,6 +31,7 @@ happening, all ports should restrict window widths to be multiples of 16 pixels.
 
 #include "sysconfig.h"
 #include "sysdeps.h"
+#include <atomic>
 #ifdef PANDORY_DX
 #include "pandory_display.h"
 #endif
@@ -250,7 +251,20 @@ typedef void (*line_draw_func)(int, int, int);
 
 #ifdef AMIBERRY
 static int next_line_to_render = 0;
+#ifdef PANDORY_DX
+// Written by the emulator after a line's data, read by the drawing thread: atomic, so the data arrives first on the other core.
+static std::atomic<int> linestate_first_undecided{ 0 };
+// Drawing during the frame. Upstream sends the drawing thread a signal every 32 lines, but draw_lines(0, 0) returns at once
+// (0 - minfirstline < 0), so the whole picture was drawn at the end of the frame while the emulator waited.
+// AMIBERRY_EARLY_DRAW=0 in the launcher: as upstream.
+static int early_next = 0; // the first picture line not drawn yet (drawing thread; reset while it is idle)
+static const bool early_draw = [] { const char* e = getenv("AMIBERRY_EARLY_DRAW"); return !(e && *e == '0'); }();
+static std::atomic<unsigned> drawing_sent{ 0 }, drawing_handled{ 0 };
+// The emulator changes a colour of the line before the current one at times (record_color_change2()): stay behind.
+constexpr int EARLY_MARGIN = 4;
+#else
 static int linestate_first_undecided = 0;
+#endif
 #endif
 
 static uae_u8 linestate[LINESTATE_SIZE];
@@ -3946,9 +3960,85 @@ static void refresh_indicator_update(struct vidbuffer *vb)
 
 #define LARGEST_LINE_DEBUG 0
 
+#ifdef PANDORY_DX
+static void draw_early()
+{
+	struct vidbuffer *vb = &adisplays[0].gfxvidinfo.drawbuffer;
+	const int ready = linestate_first_undecided - EARLY_MARGIN;
+	if (early_next + thisframe_y_adjust_real >= ready)
+		return;
+	pandory::display().wait_uploaded(); // the last picture may still be on its way out of this buffer
+	while (early_next < max_ypos_thisframe) {
+		const int i1 = early_next + min_ypos_for_screen;
+		const int line = early_next + thisframe_y_adjust_real;
+		const int whereline = amiga2aspect_line_map[i1];
+		if (whereline >= vb->inheight || line >= linestate_first_undecided - EARLY_MARGIN)
+			break;
+		if (whereline >= 0) {
+			hposblank = 0;
+			pfield_draw_line(vb, line, whereline, amiga2aspect_line_map[i1 + 1]);
+		}
+		early_next++;
+	}
+}
+
+#ifdef PANDORY_TEST_DRAW
+// Test build only (ports/pandory/tests/README.txt): draws the whole picture again the way upstream does, from the finished tables, and compares.
+static uae_u8 test_state[LINESTATE_SIZE];
+static struct decision test_dp[LINESTATE_SIZE]; // drawing a line changes its own registers when the game changes them in the line
+static void test_early_draw(struct vidbuffer *vb)
+{
+	static int frames, early_lines, bad_frames, bad_lines;
+	static uae_u8 *copy;
+	const size_t size = static_cast<size_t>(vb->rowbytes) * vb->height_allocated;
+	if (!copy)
+		copy = static_cast<uae_u8*>(malloc(size));
+	memcpy(copy, vb->bufmem, size);
+	const int early = early_next, lines = lines_count;
+	int res[RES_MAX + 1], bad = 0;
+	memcpy(res, resolution_count, sizeof res);
+	for (int i = 0; i < early; i++) {
+		linestate[i + thisframe_y_adjust_real] = test_state[i + thisframe_y_adjust_real];
+		line_decisions[i + thisframe_y_adjust_real] = test_dp[i + thisframe_y_adjust_real];
+	}
+	for (int i = 0; i < early; i++) {
+		const int i1 = i + min_ypos_for_screen, whereline = amiga2aspect_line_map[i1];
+		if (whereline < 0)
+			continue;
+		hposblank = 0;
+		pfield_draw_line(vb, i + thisframe_y_adjust_real, whereline, amiga2aspect_line_map[i1 + 1]);
+		bad += memcmp(row_map[whereline], copy + (row_map[whereline] - vb->bufmem), vb->inwidth * vb->pixbytes) != 0;
+	}
+	lines_count = lines;
+	memcpy(resolution_count, res, sizeof res);
+	early_lines += early;
+	bad_lines += bad;
+	bad_frames += bad != 0;
+	if (++frames % 250 == 0)
+		fprintf(stderr, "drawtest: %d frames, %d lines drawn early, %d frames with %d lines different\n", frames, early_lines, bad_frames, bad_lines);
+}
+#endif
+
+// The emulator, before it touches what the drawing thread uses.
+void drawing_thread_wait_idle()
+{
+	while (drawing_handled != drawing_sent)
+		sleep_micros(10);
+}
+#endif
+
 static void draw_frame2(struct vidbuffer *vbin, struct vidbuffer *vbout)
 {
+#ifdef PANDORY_DX
+#ifdef PANDORY_TEST_DRAW
+	test_early_draw(vbout);
+#endif
+	const int first = early_next; // the lines before it are drawn
+	early_next = 0;
+	for (int i = first; i < max_ypos_thisframe; i++) {
+#else
 	for (int i = 0; i < max_ypos_thisframe; i++) {
+#endif
 		int i1 = i + min_ypos_for_screen;
 		int line = i + thisframe_y_adjust_real;
 		int whereline = amiga2aspect_line_map[i1];
@@ -4315,6 +4405,10 @@ void check_prefs_picasso(void)
 
 void redraw_frame(void)
 {
+#ifdef PANDORY_DX
+	drawing_thread_wait_idle();
+	early_next = 0;
+#endif
 	last_drawn_line = 0;
 	first_drawn_line = 32767;
 	// do not do full refresh if lagless mode
@@ -4374,6 +4468,9 @@ bool vsync_handle_check (void)
 #ifdef AMIBERRY
 void quit_drawing_thread()
 {
+#ifdef PANDORY_DX
+	drawing_thread_wait_idle();
+#endif
 	while (drawing_thread_busy)
 		sleep_micros(1);
 	if (drawing_pipe)
@@ -4395,8 +4492,10 @@ void vsync_handle_redraw(int long_field, int lof_changed, uae_u16 bplcon0p, uae_
 			{
 				if (drawing_tid)
 				{
+#ifndef PANDORY_DX // the pipe keeps the order: no need to sleep until it is idle
 					while (drawing_thread_busy)
 						sleep_micros(10);
+#endif
 					write_comm_pipe_u32(drawing_pipe, RENDER_SIGNAL_FRAME_DONE, 1);
 					uae_sem_wait(&drawing_sem);
 				}
@@ -4508,9 +4607,20 @@ void hsync_record_line_state (int lineno, enum nln_how how, int changed)
 		break;
 	}
 #ifdef AMIBERRY
+#ifdef PANDORY_TEST_DRAW
+	for (int i = lineno > 0 ? lineno - 1 : 0; i <= lineno + 1; i++)
+		test_state[i] = linestate[i];
+	test_dp[lineno] = line_decisions[lineno];
+#endif
 	linestate_first_undecided = lineno + 1;
 	if (currprefs.multithreaded_drawing)
 	{
+#ifdef PANDORY_DX
+		if (drawing_tid && early_draw && !currprefs.gfx_vresolution && !(linestate_first_undecided & 0x07) && drawing_handled == drawing_sent) {
+			++drawing_sent;
+			write_comm_pipe_u32(drawing_pipe, RENDER_SIGNAL_PARTIAL, 1);
+		}
+#else
 		if (drawing_tid && linestate_first_undecided > 3 && !drawing_thread_busy) {
 			if (currprefs.gfx_vresolution) {
 				if (!(linestate_first_undecided & 0x3e))
@@ -4519,6 +4629,7 @@ void hsync_record_line_state (int lineno, enum nln_how how, int changed)
 			else if (!(linestate_first_undecided & 0x1f))
 				write_comm_pipe_u32(drawing_pipe, RENDER_SIGNAL_PARTIAL, 1);
 		}
+#endif
 	}
 #endif
 }
@@ -4620,6 +4731,10 @@ void reset_drawing(void)
 	struct amigadisplay *ad = &adisplays[monid];
 	struct vidbuf_description *vidinfo = &ad->gfxvidinfo;
 
+#ifdef PANDORY_DX
+	drawing_thread_wait_idle();
+	early_next = 0;
+#endif
 	max_diwstop = 0;
 	display_reset = 1;
 
@@ -4685,7 +4800,12 @@ static int drawing_thread(void *unused)
 #ifdef USE_DISPMANX
 			if (!flip_in_progress)
 #endif
+#ifdef PANDORY_DX
+				draw_early();
+				++drawing_handled;
+#else
 				draw_lines(0, 0);
+#endif
 				break;
 
 		case RENDER_SIGNAL_FRAME_DONE:

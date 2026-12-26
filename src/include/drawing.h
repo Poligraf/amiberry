@@ -355,4 +355,8 @@ void set_inhibit_frame(int monid, int bit);
 void clear_inhibit_frame(int monid, int bit);
 void toggle_inhibit_frame(int monid, int bit);
 
+#ifdef PANDORY_DX
+extern void drawing_thread_wait_idle();
+#endif
+
 #endif /* UAE_DRAWING_H */
