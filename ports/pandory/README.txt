@@ -24,6 +24,13 @@ CONTROLS (cabinet)
   Buttons never type letters.
   Buttons not listed do nothing.
 
+GAME NOTES
+  A black screen after start can mean the game needs another Amiga model: Chaos Engine 2 does not start on an A500 (Kickstart 1.3); choose an
+  A600 or A1200 in the menu (Quickstart).
+  Some games need real keys: Pinball Dreams chooses its table with F1-F4. The on-screen keyboard (Select) has them; a USB keyboard is easier.
+  IPF disk images work. Some games ignore the second drive and ask for disk 2 in the first (Shadow of the Beast): change it in the menu
+  (Floppy drives). Disks load at the speed of a real Amiga: a still or black picture for half a minute can be normal.
+
 SCREEN
   640x480: as upstream. 1280x720 or bigger: Auto scaling uses the largest whole-number, sharp (nearest) scale.
   A different scaling method chosen in the menu is kept.
