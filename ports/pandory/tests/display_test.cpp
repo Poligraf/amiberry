@@ -1,4 +1,4 @@
-// g++ -std=c++17 -pthread -fsanitize=thread -I../../../src/osdep display_test.cpp -o display_test && ./display_test   (prints "display thread ok")
+// g++ -std=c++17 -O2 -pthread -fsanitize=thread -I../../../src/osdep display_test.cpp -o display_test && ./display_test   (prints "display thread ok")
 #include "pandory_display.h"
 #include <chrono>
 #include <cstdio>

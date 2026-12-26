@@ -44,5 +44,5 @@ Package: `ports/pandory/amiberry.sh` goes to `roms_pandory/scripts/`, the build'
 * Fast paths for bitplane fetch, copper waits, sprites and the event loop, checked frame by frame against the previous code (`pgo/bench/`).
 * Profile-guided build: `sh ports/pandory/pgo.sh gen`, train (`pgo/README.md`), `sh ports/pandory/pgo.sh use <folder>`.
 
-More unit tests: `tests/display_test.cpp` (header line; run it with `-fsanitize=thread`), `tests/frameskip_test.cpp` (`g++ -std=c++17 -I../../../src/include`), `tests/scale_test.cpp`, and `tests/sprite_test.py` (its header
+More unit tests: `tests/display_test.cpp` (header line; run it with `-O2 -fsanitize=thread`), `tests/frameskip_test.cpp` (`g++ -std=c++17 -I../../../src/include`), `tests/scale_test.cpp`, and `tests/sprite_test.py` (its header
 has the command for the NEON version under qemu).
