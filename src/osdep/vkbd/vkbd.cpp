@@ -896,11 +896,13 @@ void vkbd_quit(void)
 	if (vkbdTexture != nullptr)
 	{
 		SDL_DestroyTexture(vkbdTexture);
+		vkbdTexture = nullptr;
 	}
 
 	if (vkbdTextureShift != nullptr)
 	{
-		SDL_DestroyTexture(vkbdTexture);
+		SDL_DestroyTexture(vkbdTextureShift);
+		vkbdTextureShift = nullptr;
 	}
 }
 

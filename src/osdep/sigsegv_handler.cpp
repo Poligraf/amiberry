@@ -981,6 +981,12 @@ void signal_term(int signum, siginfo_t* info, void* ptr)
 	trace_end();
 #endif
 
+#ifdef PANDORY_DX
+	// The display and drawing threads are at work: leave the normal way, at the end of this frame.
+	uae_quit();
+	alarm(3); // not in the emulation loop (settings menu): the kernel ends the program then
+#else
 	SDL_Quit();
 	exit(1);
+#endif
 }
