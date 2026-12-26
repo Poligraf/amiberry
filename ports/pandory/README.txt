@@ -16,7 +16,12 @@ CONTROLS (cabinet)
   Start 1 + Start 2 together: open / close the Amiberry menu.
   Select (I / 9): the on-screen keyboard (the joystick moves, button 1 types).
   In the menu: A / K = Enter, B / L = Escape (resume), arrows move. Choose "Quit" in the menu to leave.
-  Buttons never type letters: when port 0 is the mouse (most one-player games), Player 2's buttons do nothing.
+  Mouse: when an Amiga port is set to a mouse, that player's joystick moves the pointer, button 1 (A / K) is the left mouse button and
+  button 2 (B / L) the right one. In most one-player games port 0 is the mouse, so Player 2's controls work it: press K to get past an
+  intro that waits for a mouse click. A USB mouse works at the same time.
+  Two mice (two-player Lemmings): menu > Input, set port 1 to "Second mouse (stick)"; Player 1's joystick moves it.
+  Two joysticks: menu > Input, set port 0 to "Player 2 joystick (cabinet)". The mouse is then off.
+  Buttons never type letters.
   Buttons not listed do nothing.
 
 SCREEN

@@ -2,6 +2,7 @@
 #include "pandory_keys.h"
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 using namespace pandory;
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
@@ -59,6 +60,31 @@ int main() {
 			CHECK(!k.Drop(sc, true, true)); CHECK(!k.Drop(sc, false, false)); // the port changes while the key is held: it still goes up
 			CHECK(k.Drop(sc, true, false) == player); CHECK(k.Drop(sc, false, true) == player);
 		}
+	}
+	{ const int want[2][6] = { { 80, 79, 82, 81, 4, 5 }, { 74, 77, 75, 78, 14, 15 } }; // arrows A B; Home End PageUp PageDown K L
+		for (int p = 0; p < 2; p++) for (int i = 0; i < 6; i++) CHECK(StickMouse::Code(p, i) == want[p][i]); }
+	for (int p = 0; p < 2; p++) { // the sticks as mice
+		bool down[512] = {}; auto is = [&](int sc) { return down[sc]; };
+		StickMouse m(p), other(1 - p); unsigned t = 1000; m.Step(t, is);
+		auto key = [&](int i, bool d, bool mouse = true) { const int sc = StickMouse::Code(p, i); down[sc] = d; return m.Key(sc, d, mouse); };
+		for (int i = 0; i < 6; i++) { // each key alone does its own thing, and is the other player's never
+			CHECK(!other.Key(StickMouse::Code(p, i), true, true));
+			CHECK(key(i, true)); auto o = m.Step(t += 20, is);
+			CHECK(o.dx == (i == 0 ? -1 : i == 1 ? 1 : 0)); CHECK(o.dy == (i == 2 ? -1 : i == 3 ? 1 : 0));
+			CHECK(o.button[0] == (i == 4)); CHECK(o.button[1] == (i == 5));
+			CHECK(key(i, false)); o = m.Step(t += 20, is); CHECK(!o.dx && !o.dy && !o.button[0] && !o.button[1]);
+			CHECK(key(i, true)); CHECK(key(i, false)); o = m.Step(t += 20, is); // down and up between two pumps: still one press
+			CHECK(o.dx || o.dy || o.button[0] || o.button[1]); o = m.Step(t += 20, is); CHECK(!o.dx && !o.dy && !o.button[0] && !o.button[1]);
+			CHECK(!key(i, true, false)); o = m.Step(t += 20, is); CHECK(!o.dx && !o.dy && !o.button[0] && !o.button[1]); CHECK(!key(i, false)); // the port is no mouse
+		}
+		for (int ms : { 5, 10, 20, 33 }) { // one second right: the same way at any pump rate, slow first
+			key(1, true); int half = 0, all = 0; const unsigned t0 = t;
+			while (t - t0 < 1000) { const int d = m.Step(t += ms, is).dx; CHECK(d >= 0 && d < 20); all += d; if (t - t0 <= 300) half += d; }
+			CHECK(all > 165 && all < 195); CHECK(half > 20 && half < 40); key(1, false); CHECK(m.Step(t += ms, is).dx == 0);
+		}
+		key(0, true); key(1, true); CHECK(m.Step(t += 20, is).dx == 0); key(0, false); CHECK(m.Step(t += 20, is).dx == 1); key(1, false); m.Step(t += 20, is);
+		key(4, true); key(3, true); m.Step(t += 20, is); down[StickMouse::Code(p, 4)] = down[StickMouse::Code(p, 3)] = false; // let go in the menu
+		auto o = m.Step(t += 9000, is); CHECK(!o.button[0] && !o.dy);
 	}
 	if (fails) { std::printf("%d failures\n", fails); return 1; }
 	std::puts("start keys ok");

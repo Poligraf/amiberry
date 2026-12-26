@@ -106,11 +106,19 @@ void update_joystick_list()
 	portListIDs[idx] = JSEM_KBDLAYOUT;
 
 	idx++;
+#ifdef PANDORY_DX
+	ctrlPortList.add("Player 1 joystick (cabinet)");
+#else
 	ctrlPortList.add("Keyboard Layout B (Cursor, RCtrl/RAlt=Fire, RShift=2nd Fire)");
+#endif
 	portListIDs[idx] = JSEM_KBDLAYOUT + 1;
 
 	idx++;
+#ifdef PANDORY_DX
+	ctrlPortList.add("Player 2 joystick (cabinet)");
+#else
 	ctrlPortList.add("Keyboard Layout C (WSAD, LAlt=Fire, LShift=2nd Fire)");
+#endif
 	portListIDs[idx] = JSEM_KBDLAYOUT + 2;
 
 	idx++;

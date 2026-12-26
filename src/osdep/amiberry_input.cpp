@@ -490,6 +490,12 @@ static int init_mouse()
 		did->axisname[3] = "HWheel";
 		addplusminus(did, 3);
 	}
+#ifdef PANDORY_DX
+	// a second mouse, for games that want two: only a player's stick moves it (pandory_stick_mice() in amiberry.cpp)
+	num_mouse = 2;
+	di_mouse[1] = di_mouse[0];
+	di_mouse[1].name = "Second mouse (stick)";
+#endif
 	return 1;
 }
 
@@ -537,6 +543,10 @@ static const TCHAR* get_mouse_uniquename(const int mouse)
 {
 	if (num_mouse > 0 && mouse == 0)
 		return "MOUSE0";
+#ifdef PANDORY_DX
+	if (mouse == 1)
+		return "MOUSE1";
+#endif
 
 	return "";
 }

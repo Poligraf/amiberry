@@ -1483,6 +1483,33 @@ static pandory::StartTap pdx_start[2];
 static bool pdx_latched = false;
 static bool pdx_sent[2] = { false, false };
 
+static pandory::StickMouse pdx_mouse[2] = { pandory::StickMouse(0), pandory::StickMouse(1) };
+static int pandory_mouse_of(const int player) { return jsem_ismouse(player == 0 ? 1 : 0, &currprefs); } // player 1 is joyport1; -1: no mouse there
+
+// The sticks as mice: what moved since the last pump, through the same path as a real mouse.
+static void pandory_stick_mice(const Uint8* ks, const unsigned now)
+{
+	static int sent_to[2][2] = { { -1, -1 }, { -1, -1 } }; // the mouse that has this button down, or -1
+	for (int i = 0; i < 2; i++) {
+		const auto o = pdx_mouse[i].Step(now, [ks](const int sc) { return ks[sc] != 0; });
+		const int dev = pandory_mouse_of(i);
+		for (int b = 0; b < 2; b++) {
+			const int to = o.button[b] ? dev : -1;
+			if (to == sent_to[i][b])
+				continue;
+			if (sent_to[i][b] >= 0)
+				setmousebuttonstate(sent_to[i][b], b, 0);
+			if (to >= 0)
+				setmousebuttonstate(to, b, 1);
+			sent_to[i][b] = to;
+		}
+		if (dev >= 0 && o.dx)
+			setmousestate(dev, 0, o.dx, 0);
+		if (dev >= 0 && o.dy)
+			setmousestate(dev, 1, o.dy, 0);
+	}
+}
+
 static bool pandory_key_event(const SDL_Event& event)
 {
 	const int sc = event.key.keysym.scancode;
@@ -1494,7 +1521,12 @@ static bool pandory_key_event(const SDL_Event& event)
 	}
 	if (sc != SDL_SCANCODE_1 && sc != SDL_SCANCODE_2) {
 		static pandory::PlayerKeys player_keys;
-		return player_keys.Drop(sc, down, inputdevice_key_on_gameport(sc));
+		const bool mapped = inputdevice_key_on_gameport(sc);
+		for (int i = 0; i < 2; i++) {
+			if (pdx_mouse[i].Key(sc, down, !mapped && pandory_mouse_of(i) >= 0))
+				return true;
+		}
+		return player_keys.Drop(sc, down, mapped);
 	}
 	if (down) {
 		const Uint8* ks = SDL_GetKeyboardState(nullptr);
@@ -1514,6 +1546,7 @@ static void pandory_frame()
 	const Uint8* ks = SDL_GetKeyboardState(nullptr);
 	const unsigned now = SDL_GetTicks();
 	const bool held[2] = { ks[SDL_SCANCODE_1] != 0, ks[SDL_SCANCODE_2] != 0 };
+	pandory_stick_mice(ks, now);
 	pandory::ChordRelease(held[0], held[1], pdx_latched);
 	if (pdx_latched) {
 		pdx_start[0].Cancel();
