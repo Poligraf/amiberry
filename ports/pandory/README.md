@@ -27,7 +27,9 @@ its `sdk/gcc13/host-lib` in `LD_LIBRARY_PATH`). Its prebuilt `libstdc++.a` is no
 (FreeType/FLAC/libpng predate CMake 3.5). The other sources (`deps.sh` expects the folder names `zlib libpng freetype SDL_ttf SDL_image
 flac-1.4.3 mpg123-1.32.5 libmpeg2-0.5.1 libserialport portmidi`; libserialport needs `sh autogen.sh` first) are the upstream tarballs.
 Package: `ports/pandory/amiberry.sh` goes to `roms_pandory/scripts/`, the build's `amiberry`, `plugins/`, `data/`, `whdboot/`, `conf/`
-(with `ports/pandory/amiberry.conf`) and `ports/pandory/README.txt` to `pandory/amiberry/`.
+(with `ports/pandory/amiberry.conf`) and `ports/pandory/README.txt` to `pandory/amiberry/`. The Pandora Box DX 1.1 (board K6216) has no SDL2_image: the toolchain's
+`libraries_from_pandoradx/libSDL2_image-2.0.so.0.0.1` goes to `pandory/amiberry/libs/libSDL2_image-2.0.so.0`, `ports/pandory/licenses/` to
+`pandory/amiberry/licenses/`.
 
 ## Speed (2026-12-26)
 

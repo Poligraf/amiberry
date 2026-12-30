@@ -47,5 +47,6 @@ SPEED
 
 FILES IT CREATES (delete to reset): amiberry.log (the launcher's log; an empty file "nolog" stops it), conf/, nvram/,
   savestates/, screenshots/.
+libs/ holds SDL2_image for the Pandora Box DX 1.1, which does not have it. Every other box uses its own.
 
 LICENCE: GPL-3.0 (see LICENSE.txt). Built with GCC 13.3 against the device's glibc 2.26 and SDL 2.0.7; libstdc++ is linked in.

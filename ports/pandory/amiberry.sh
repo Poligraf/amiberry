@@ -41,7 +41,9 @@ echo "paths: bios $CARD/roms_pandory/bios/ ($(ls "$CARD/roms_pandory/bios" 2>/de
 # AMIBERRY_PROFILE=1: a "profile:" line with the frame timing every 120 frames (test build). AMIBERRY_FRAMESKIP=0 switches the automatic
 # frame skip off (it only leaves out pictures when the game runs late, never two in a row).
 set -- ./"$BIN_NAME" "$@"
+# libs/ holds SDL2_image for the Pandora Box DX 1.1 (board K6216), which does not have it. The box's own libraries come first, so every other box uses its own.
 HOME="$GAME_DIR" \
+LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}/lib:/usr/lib:$GAME_DIR/libs" \
 AMIBERRY_PROFILE=1 \
     "$@" >> "$LOG" 2>&1
 EXIT_CODE=$?
